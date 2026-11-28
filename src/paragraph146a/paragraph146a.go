@@ -162,7 +162,7 @@ func Build(rows []Row, now time.Time) (*Result, error) {
 		// its own device) — see the package doc comment.
 		inUse := 0
 		for _, r := range loc.rows {
-			if r.CommissionedOn != nil && r.DecommissionedOn == nil {
+			if r.CommissionedOn != nil && !isDecommissioned(r) {
 				inUse++
 			}
 		}
@@ -181,6 +181,8 @@ func Build(rows []Row, now time.Time) (*Result, error) {
 			fmt.Fprintf(&b, "    Außerbetriebnahme-Datum: %s\n", orDatePlaceholder(r.DecommissionedOn, "—"))
 		}
 	}
+
+	writeClosingSection(&b, order, func(k string) []Row { return byLocation[k].rows })
 
 	return &Result{
 		Filename: fmt.Sprintf("paragraph146a-meldeuebersicht-%s.txt", now.UTC().Format("2006-01-02")),
@@ -215,4 +217,44 @@ func orDatePlaceholder(s *string, placeholder string) string {
 		return placeholder
 	}
 	return *s
+}
+
+// isDecommissioned is the one definition of "decommissioned" shared by the
+// in-use count and the closing block: a non-nil, non-empty date.
+func isDecommissioned(r Row) bool {
+	return r.DecommissionedOn != nil && *r.DecommissionedOn != ""
+}
+
+// writeClosingSection appends the "Stilllegung / Außerbetriebnahme" block for
+// every register with a decommissioned_on date (ut-docs#2630 offboarding,
+// legal review pending: review:legal). Wording rule (ADR-0040): this text
+// DESCRIBES what the operator has to report and SUPPLIES the data for it; it
+// never says we file, notify or certify. Nothing is written when no register
+// is decommissioned, so existing output stays byte-identical.
+func writeClosingSection(b *strings.Builder, order []string, rowsOf func(string) []Row) {
+	var closed []Row
+	for _, key := range order {
+		for _, r := range rowsOf(key) {
+			if isDecommissioned(r) {
+				closed = append(closed, r)
+			}
+		}
+	}
+	if len(closed) == 0 {
+		return
+	}
+	b.WriteString("\n========================================\n")
+	b.WriteString("Stilllegung / Außerbetriebnahme\n")
+	b.WriteString("\nDiese Übersicht beschreibt die Angaben zur Außerbetriebnahme und stellt die Daten dafür\n")
+	b.WriteString("bereit. Die Mitteilung über die Außerbetriebnahme gemäß § 146a Abs. 4 AO nehmen Sie\n")
+	b.WriteString("selbst über Mein ELSTER vor; Universal Till reicht nichts beim Finanzamt ein.\n")
+	b.WriteString("Aufbewahrung: Die Aufzeichnungen und die TSE-Daten sind vom Betreiber 10 Jahre\n")
+	b.WriteString("aufzubewahren. Exportieren Sie die DSFinV-K-Daten und den signierten Verlauf vor der\n")
+	b.WriteString("Abschaltung der TSE.\n")
+	for i, r := range closed {
+		fmt.Fprintf(b, "\n  Außer Betrieb genommenes eAs %d:\n", i+1)
+		fmt.Fprintf(b, "    Seriennummer des eAs: %s\n", orPlaceholder(r.EasSerial))
+		fmt.Fprintf(b, "    Seriennummer der TSE: %s\n", orPlaceholder(r.TSESerial))
+		fmt.Fprintf(b, "    Außerbetriebnahme-Datum: %s\n", *r.DecommissionedOn)
+	}
 }

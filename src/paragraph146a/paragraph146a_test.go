@@ -205,3 +205,85 @@ func mustBuild(t *testing.T, rows []Row) *Result {
 	}
 	return res
 }
+
+// ut-docs#2630 offboarding: closing / Stilllegung section.
+
+func closingRows() []Row {
+	return []Row{
+		{RegisterName: "A", LocationID: "l1", LocationName: "Laden", TSESerial: "tse-a",
+			CommissionedOn: strPtr("2026-01-16"), DecommissionedOn: strPtr("2026-11-30")},
+		{RegisterName: "B", LocationID: "l1", LocationName: "Laden", TSESerial: "tse-b",
+			CommissionedOn: strPtr("2026-01-16")},
+	}
+}
+
+func TestBuild_ClosingSectionListsOnlyDecommissionedRegisters(t *testing.T) {
+	res, err := Build(closingRows(), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(res.Content)
+	for _, want := range []string{
+		"Stilllegung / Außerbetriebnahme",
+		"Außerbetriebnahme-Datum: 2026-11-30",
+		"Seriennummer der TSE: tse-a",
+		"Mein ELSTER",
+		"10 Jahre",
+		"selbst",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("closing section missing %q in:\n%s", want, out)
+		}
+	}
+	idx := strings.Index(out, "Stilllegung / Außerbetriebnahme")
+	if idx < 0 {
+		t.Fatal("no closing section")
+	}
+	if strings.Contains(out[idx:], "tse-b") {
+		t.Error("closing section must not list a register without decommissioned_on")
+	}
+}
+
+func TestBuild_NoClosingSectionWithoutDecommissionedRegister(t *testing.T) {
+	rows := []Row{{RegisterName: "B", TSESerial: "tse-b", CommissionedOn: strPtr("2026-01-16")}}
+	res, err := Build(rows, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(res.Content), "Stilllegung") {
+		t.Error("no register is decommissioned: output must be unchanged (no closing section)")
+	}
+}
+
+// ADR-0040 wording: the plugin describes and supplies data, it never claims
+// to file, notify or certify anything.
+func TestBuild_ClosingSectionNeverClaimsToFile(t *testing.T) {
+	res, _ := Build(closingRows(), time.Now())
+	lower := strings.ToLower(string(res.Content))
+	for _, banned := range []string{"wir melden", "wir übermitteln", "wir reichen", "automatisch gemeldet", "we file", "we notify", "zertifiziert", "rechtskonform", "gobd-konform", "compliant"} {
+		if strings.Contains(lower, banned) {
+			t.Errorf("forbidden wording %q in output", banned)
+		}
+	}
+}
+
+// An empty-string decommissioned_on is "not decommissioned" everywhere: counted
+// in use and absent from the closing block (ut-docs#2630 review F1).
+func TestBuild_EmptyDecommissionedOnIsNotDecommissioned(t *testing.T) {
+	rows := closingRows()
+	empty := ""
+	for i := range rows {
+		rows[i].DecommissionedOn = &empty
+	}
+	res, err := Build(rows, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(res.Content)
+	if strings.Contains(out, "Stilllegung") {
+		t.Error("empty decommissioned_on must not produce a closing section")
+	}
+	if strings.Contains(out, "Gesamtanzahl der genutzten eAs: 0") {
+		t.Error("empty decommissioned_on rows must still count as in use")
+	}
+}
