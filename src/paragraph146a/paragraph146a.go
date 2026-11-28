@@ -162,7 +162,7 @@ func Build(rows []Row, now time.Time) (*Result, error) {
 		// its own device) — see the package doc comment.
 		inUse := 0
 		for _, r := range loc.rows {
-			if r.CommissionedOn != nil && r.DecommissionedOn == nil {
+			if r.CommissionedOn != nil && !isDecommissioned(r) {
 				inUse++
 			}
 		}
@@ -219,6 +219,12 @@ func orDatePlaceholder(s *string, placeholder string) string {
 	return *s
 }
 
+// isDecommissioned is the one definition of "decommissioned" shared by the
+// in-use count and the closing block: a non-nil, non-empty date.
+func isDecommissioned(r Row) bool {
+	return r.DecommissionedOn != nil && *r.DecommissionedOn != ""
+}
+
 // writeClosingSection appends the "Stilllegung / Außerbetriebnahme" block for
 // every register with a decommissioned_on date (ut-docs#2630 offboarding,
 // legal review pending: review:legal). Wording rule (ADR-0040): this text
@@ -229,7 +235,7 @@ func writeClosingSection(b *strings.Builder, order []string, rowsOf func(string)
 	var closed []Row
 	for _, key := range order {
 		for _, r := range rowsOf(key) {
-			if r.DecommissionedOn != nil && *r.DecommissionedOn != "" {
+			if isDecommissioned(r) {
 				closed = append(closed, r)
 			}
 		}

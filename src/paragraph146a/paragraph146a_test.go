@@ -266,3 +266,24 @@ func TestBuild_ClosingSectionNeverClaimsToFile(t *testing.T) {
 		}
 	}
 }
+
+// An empty-string decommissioned_on is "not decommissioned" everywhere: counted
+// in use and absent from the closing block (ut-docs#2630 review F1).
+func TestBuild_EmptyDecommissionedOnIsNotDecommissioned(t *testing.T) {
+	rows := closingRows()
+	empty := ""
+	for i := range rows {
+		rows[i].DecommissionedOn = &empty
+	}
+	res, err := Build(rows, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(res.Content)
+	if strings.Contains(out, "Stilllegung") {
+		t.Error("empty decommissioned_on must not produce a closing section")
+	}
+	if strings.Contains(out, "Gesamtanzahl der genutzten eAs: 0") {
+		t.Error("empty decommissioned_on rows must still count as in use")
+	}
+}
