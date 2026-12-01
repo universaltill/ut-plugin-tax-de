@@ -15,7 +15,9 @@ jobs:
         # Cross-compiled to match scripts/build.sh's actual GOOS/GOARCH: this
         # plugin's entry point is behind a `//go:build wasip1` tag, so host
         # `go vet ./...` silently skips it entirely (ut-docs#166 review).
-        run: GOOS=wasip1 GOARCH=wasm go vet ./...
+        run: |
+          GOOS=wasip1 GOARCH=wasm go vet ./...
+          go vet -tags tsefake ./src/internal/...
       - name: gofmt check
         run: |
           fmt_out=$(gofmt -l .)
@@ -25,9 +27,15 @@ jobs:
             exit 1
           fi
       - name: Test (host-buildable packages only — src/main.go is wasip1-only)
-        run: go test ./...
+        run: |
+          go test ./...
+          go test -tags tsefake ./src/internal/...
       - name: Build WASI module
         run: scripts/build.sh
+      - name: Guard - no fake TSE provider in the release wasm (ut-docs#7294)
+        run: |
+          scripts/check-no-fake-provider.sh
+          scripts/check-no-fake-provider.test.sh
       - name: Validate manifest + plugin manifest
         run: scripts/validate.sh
       - name: Guard plugin i18n (locale key drift)

@@ -330,6 +330,17 @@ Known gaps #5/#6/#7.
   this repo; do not attempt to modify the marketplace repo from here, that's
   tracked separately.
 
+## Provider interface (ut-docs#7294, internal)
+
+- `src/internal/tseprovider/` is the ADR-0226 Decision 3 contract (9 ops, 5
+  answer kinds); `providertest/` is its contract suite; `tsefake/` (build tag
+  `tsefake`) is a test-only fake that signs nothing real.
+- Today's fiskaly client in `src/main.go` is NOT behind it (deferred, ADR-0226
+  amendment 2026-11-29 item 3) and there is no provider selector yet.
+- Never import `tsefake`/`providertest` from `src/main.go`;
+  `scripts/check-no-fake-provider.sh` (+ its `.test.sh`) enforces it.
+  Run `go test -tags tsefake ./src/internal/...` too.
+
 ## Before committing
 
 - **Any PR that touches a shipped file — `manifest.json`, `README.md`,

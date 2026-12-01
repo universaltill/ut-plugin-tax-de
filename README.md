@@ -657,6 +657,18 @@ with any chart once every method/rate that appears is covered.
     sentinel) — core's register (#665) does not capture this field at all
     yet, so this plugin's summary omits it rather than guess a value.
 
+## Provider interface (internal)
+
+`src/internal/tseprovider` defines the provider-neutral TSE contract of
+ADR-0226 Decision 3 (nine operations plus capabilities, five answer kinds)
+and `providertest` is the contract suite. `tsefake` is a deterministic fake
+for tests: it produces no real signature, is built only with `-tags tsefake`,
+is in no release, and cannot be selected. Today's fiskaly sandbox client in
+`src/main.go` is unchanged and is not behind this interface (deferred by the
+ADR-0226 2026-11-29 amendment). No provider selection exists yet.
+`scripts/check-no-fake-provider.sh` fails the build if the fake or the suite
+reaches the release wasm.
+
 ## Build
 
 ```sh
