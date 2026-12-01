@@ -1,7 +1,7 @@
 {
   "id": "com.universaltill.tax-de",
   "name": "Germany Fiscal Compliance (TSE + DSFinV-K)",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "Starting-point integration against fiskaly's Cloud-TSE (SIGN DE) API for KassenSichV transaction signing, fiskaly's DSFinV-K export API for tax-audit exports, a DATEV EXTF Buchungsstapel export for handing sales to an accountant, and a human-readable §146a Abs. 4 AO till-notification summary to help fill in Mein ELSTER. SIGN DE's fiskaly API contract (host, auth, TSS/transaction lifecycle, receipt schema) was verified 2026-08-18 against a real fiskaly sandbox; DSFinV-K export and legal DSFinV-K compliance are NOT verified, chart-of-accounts mapping for the DATEV export is merchant/accountant-configured (no defaults assumed), and none of this is a substitute for tax-advisor sign-off before any merchant relies on it. See README before installing.",
   "author": "Universal Till",
   "website": "https://universaltill.com",
@@ -59,102 +59,144 @@
     {
       "key": "fiskaly_api_key",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "type": "secret",
+      "label": "tax_de.setting.fiskaly_api_key.label",
+      "help": "tax_de.setting.fiskaly_api_key.help"
     },
     {
       "key": "fiskaly_api_secret",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "type": "secret",
+      "label": "tax_de.setting.fiskaly_api_secret.label",
+      "help": "tax_de.setting.fiskaly_api_secret.help"
     },
     {
       "key": "fiskaly_tss_id",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.fiskaly_tss_id.label",
+      "help": "tax_de.setting.fiskaly_tss_id.help"
     },
     {
       "key": "fiskaly_client_id",
       "default_value": "",
-      "scope": "register"
+      "scope": "register",
+      "label": "tax_de.setting.fiskaly_client_id.label",
+      "help": "tax_de.setting.fiskaly_client_id.help"
     },
     {
       "key": "fiskaly_cash_register_id",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.fiskaly_cash_register_id.label",
+      "help": "tax_de.setting.fiskaly_cash_register_id.help"
     },
     {
       "key": "dsfinvk_export_format",
       "default_value": "zip",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.dsfinvk_export_format.label",
+      "help": "tax_de.setting.dsfinvk_export_format.help"
     },
     {
       "key": "tip_business_vat_treatment",
       "default_value": "proportional",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.tip_business_vat_treatment.label",
+      "help": "tax_de.setting.tip_business_vat_treatment.help"
     },
     {
       "key": "takeaway_rate_overrides",
       "default_value": {},
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.takeaway_rate_overrides.label",
+      "help": "tax_de.setting.takeaway_rate_overrides.help"
     },
     {
       "key": "datev_berater_nr",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_berater_nr.label",
+      "help": "tax_de.setting.datev_berater_nr.help"
     },
     {
       "key": "datev_mandant_nr",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_mandant_nr.label",
+      "help": "tax_de.setting.datev_mandant_nr.help"
     },
     {
       "key": "datev_sachkontenlaenge",
       "default_value": "4",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_sachkontenlaenge.label",
+      "help": "tax_de.setting.datev_sachkontenlaenge.help"
     },
     {
       "key": "datev_wj_beginn",
       "default_value": "0101",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_wj_beginn.label",
+      "help": "tax_de.setting.datev_wj_beginn.help"
     },
     {
       "key": "datev_konto_kasse",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_konto_kasse.label",
+      "help": "tax_de.setting.datev_konto_kasse.help"
     },
     {
       "key": "datev_konten_by_method",
       "default_value": {},
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_konten_by_method.label",
+      "help": "tax_de.setting.datev_konten_by_method.help"
     },
     {
       "key": "datev_konto_gutschein",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_konto_gutschein.label",
+      "help": "tax_de.setting.datev_konto_gutschein.help"
     },
     {
       "key": "datev_konto_gutschein_zahlung",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_konto_gutschein_zahlung.label",
+      "help": "tax_de.setting.datev_konto_gutschein_zahlung.help"
     },
     {
       "key": "datev_konto_geldtransit",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_konto_geldtransit.label",
+      "help": "tax_de.setting.datev_konto_geldtransit.help"
     },
     {
       "key": "datev_konto_trinkgeld",
       "default_value": "",
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_konto_trinkgeld.label",
+      "help": "tax_de.setting.datev_konto_trinkgeld.help"
     },
     {
       "key": "datev_erloeskonten",
       "default_value": {},
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_erloeskonten.label",
+      "help": "tax_de.setting.datev_erloeskonten.help"
     },
     {
       "key": "datev_bu_schluessel",
       "default_value": {},
-      "scope": "global"
+      "scope": "global",
+      "label": "tax_de.setting.datev_bu_schluessel.label",
+      "help": "tax_de.setting.datev_bu_schluessel.help"
     }
   ],
   "entrypoint": "./bin/plugin.wasm",
