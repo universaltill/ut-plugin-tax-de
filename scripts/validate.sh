@@ -37,6 +37,17 @@ for s in m.get("settings", []):
             continue
         if isinstance(parsed, (dict, list)):
             errs.append(f"setting {key}'s default_value is a JSON-string-wrapped object/list ('{dv}') instead of a real JSON object/list — double-encodes at plugin-install time (ut-docs#1255/#1270)")
+# ADR-0214: my.universaltill.com draws the settings form from the manifest, so
+# every setting needs a label and help that resolve in locales/en.json, and a
+# credential must be type "secret" (write-only, never reported).
+en = json.load(open("locales/en.json"))
+for s in m.get("settings", []):
+    key = s.get("key", "")
+    for f in ("label", "help"):
+        if not s.get(f) or s[f] not in en:
+            errs.append(f"setting {key} needs a {f} key that resolves in locales/en.json")
+    if re.search(r"(secret|token|password|api_?key)", key) and s.get("type") != "secret":
+        errs.append(f"setting {key} is a credential and must be type \"secret\"")
 if errs:
     print("FAIL: " + "; ".join(errs)); sys.exit(1)
 print(f"ok {m['id']} v{m['version']}")
