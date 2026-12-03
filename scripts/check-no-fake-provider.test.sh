@@ -18,6 +18,24 @@ if [ "$n" -lt 1 ]; then
 fi
 echo "ok: marker grep finds the fake ($n hit)"
 
+# The ftstub marker grep is not vacuous either: the adapter's test binary
+# links ftstub, so it must carry the stub marker.
+go test -c -o "$tmp/ft.test" ./src/internal/tseprovider/fiskaltrust
+if [ "$(grep -c -a -- "$FT_MARKER" "$tmp/ft.test" || true)" -lt 1 ]; then
+  echo "FAIL: ftstub marker grep found nothing in a binary that contains the stub" >&2
+  exit 1
+fi
+echo "ok: ftstub marker grep finds the stub"
+
+# Fail path 0: a planted wasm carrying the ftstub marker must be refused.
+mkdir -p "$tmp/badft/bin"
+printf 'xx%s-planted\n' "$FT_MARKER" >"$tmp/badft/bin/plugin.wasm"
+if (cd "$tmp/badft" && check_wasm 2>/dev/null); then
+  echo "FAIL: check_wasm accepted a wasm that carries the ftstub marker" >&2
+  exit 1
+fi
+echo "ok: check_wasm refuses a planted ftstub marker"
+
 # Fail path 1: a planted wasm carrying the marker must be refused.
 mkdir -p "$tmp/badwasm/bin"
 printf 'xx%s-planted\n' "$MARKER" >"$tmp/badwasm/bin/plugin.wasm"
@@ -51,6 +69,24 @@ if ! grep -q "in the wasm import graph" <<<"$out"; then
   exit 1
 fi
 echo "ok: check_deps refuses a planted import"
+
+# Fail path 3: the same refusal for a planted ftstub import.
+cat >"$tmp/badmod/src/zz_planted_import.go" <<'EOF2'
+//go:build wasip1
+
+package main
+
+import _ "github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider/fiskaltrust/ftstub"
+EOF2
+if out=$(cd "$tmp/badmod" && check_deps 2>&1); then
+  echo "FAIL: check_deps accepted a planted ftstub import" >&2
+  exit 1
+fi
+if ! grep -q "in the wasm import graph" <<<"$out"; then
+  echo "FAIL: check_deps refused the ftstub import for another reason: $out" >&2
+  exit 1
+fi
+echo "ok: check_deps refuses a planted ftstub import"
 
 bash scripts/check-no-fake-provider.sh
 echo "ok: guard passes on the real tree"

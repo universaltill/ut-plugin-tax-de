@@ -18,8 +18,10 @@ type Expect struct {
 	FinishEvidence tseprovider.Evidence
 }
 
-// FixtureSale is a 13.18 EUR (1318 minor units) sale.
+// FixtureSale is a 13.18 EUR (1318 minor units) sale at a fixed moment
+// (tseprovider.Sale.Moment is required by providers that sign it).
 var FixtureSale = tseprovider.Sale{SaleID: "sale-1", SaleType: "sale",
+	Moment:   time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 	VAT:      []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "13.18"}},
 	Payments: []fiscalsign.PaymentAmount{{PaymentType: "NON_CASH", Amount: "13.18"}}}
 
