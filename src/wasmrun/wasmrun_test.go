@@ -94,6 +94,16 @@ type stubHost struct {
 	// respond returns (status, body) for a given request. Nil means a
 	// transport failure (the host function returns an error code).
 	respond func(c httpCall) (int, string, bool)
+	// httpFailCode is what http_request returns when respond says !ok
+	// (0 = -2 denied, the historical default of this stub).
+	httpFailCode int32
+	// credJSON is what fiscal_credential_get hands back (WP3, ut-docs#7296).
+	// credCode, when non-zero, is returned instead (-1 nothing stored, -2
+	// refused). Both unset = -1, the answer for a shop on today's fiskaly path.
+	credJSON string
+	credCode int32
+	// credReads counts fiscal_credential_get calls.
+	credReads int
 }
 
 func writeOut(mem api.Memory, dstPtr, dstCap uint32, val []byte) int32 {
@@ -140,6 +150,9 @@ func (h *stubHost) register(ctx context.Context, r wazero.Runtime) error {
 		b, _ := m.Memory().Read(vPtr, vLen)
 		cp := make([]byte, len(b))
 		copy(cp, b)
+		if vLen == 0 {
+			return -3 // the real host stores a zero-length value as NULL into a NOT NULL column
+		}
 		h.storage[k] = cp
 		return 0
 	}).Export("storage_set").
@@ -153,6 +166,9 @@ func (h *stubHost) register(ctx context.Context, r wazero.Runtime) error {
 		h.calls = append(h.calls, req)
 		status, body, ok := h.respond(req)
 		if !ok {
+			if h.httpFailCode != 0 {
+				return h.httpFailCode
+			}
 			return hostErrDenied
 		}
 		// Response envelope the guest expects: status + body.
@@ -162,6 +178,18 @@ func (h *stubHost) register(ctx context.Context, r wazero.Runtime) error {
 		})
 		return writeOut(m.Memory(), dstPtr, dstCap, out)
 	}).Export("http_request").
+		NewFunctionBuilder().WithFunc(func(ctx context.Context, m api.Module, dstPtr, dstCap uint32) int32 {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.credReads++
+		if h.credCode != 0 {
+			return h.credCode
+		}
+		if h.credJSON == "" {
+			return hostErrNotFound
+		}
+		return writeOut(m.Memory(), dstPtr, dstCap, []byte(h.credJSON))
+	}).Export("fiscal_credential_get").
 		Instantiate(ctx)
 	return err
 }

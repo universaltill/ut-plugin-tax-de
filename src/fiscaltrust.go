@@ -1,0 +1,263 @@
+//go:build wasip1
+
+package main
+
+// fiskaltrust wiring (ut-docs#7296, epic #7812, WP3): provider selection at
+// fiscal.sign.ask, the http_request-backed Doer and the
+// fiscal.provider.status.ask handler (ops test and recover). Germany is
+// shadow/test only (ADR-0040): nothing here is a compliance claim.
+//
+// Credential rules (plugin-host-functions.md, Fiscal provider credential):
+// the record is read once per dispatch with fiscal_credential_get and kept in
+// memory for that dispatch only. The access token is NEVER passed to
+// log_write, storage_set or any answer; the adapter's own logger prints
+// reason codes only.
+//
+// NET GRANT (HOLD H1, ut-docs ADR-0226): manifest.json holds NO net: line for
+// a fiskaltrust host, because the provider-scoped grant seam
+// (provider_permissions) is not built in core yet. Until it lands the host's
+// http_request refuses the sandbox host (-2), so Test and sign answer
+// not_permitted / unreachable. This is expected, not a bug.
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/universaltill/ut-plugin-tax-de/src/fiscalsign"
+	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider"
+	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider/fiskaltrust"
+)
+
+// Host function added with the core release that carries WP2 (0.36.8):
+// buffer ABI, -1 nothing stored, -2 refused. A core that predates it cannot
+// instantiate this build (wazero missing import; ut-docs#3288), hence
+// manifest min_pos_version 0.36.8.
+//
+//go:wasmimport ut fiscal_credential_get
+func fiscalCredentialGet(dstPtr, dstCap uint32) int32
+
+const (
+	providerFiskaltrust = "fiskaltrust"
+	sandboxHost         = "possystem-api-sandbox.fiskaltrust.eu"
+)
+
+// cloudCredential is the record fiscal_credential_get returns. Its String
+// forms never print the token.
+type cloudCredential struct {
+	Kind        string `json:"kind"`
+	Provider    string `json:"provider"`
+	AccountID   string `json:"account_id"`
+	AccessToken string `json:"access_token"`
+	Environment string `json:"environment"`
+}
+
+func (cloudCredential) String() string   { return "cloudCredential{[redacted]}" }
+func (cloudCredential) GoString() string { return "cloudCredential{[redacted]}" }
+
+// readCloudCredential asks core for the record. code is the host code when
+// negative (-1 nothing stored, -2 refused, other = internal), else 0.
+func readCloudCredential() (rec cloudCredential, code int32) {
+	raw, c := callBuf(fiscalCredentialGet)
+	if c < 0 {
+		return cloudCredential{}, c
+	}
+	if json.Unmarshal(raw, &rec) != nil {
+		return cloudCredential{}, -3
+	}
+	return rec, 0
+}
+
+// ftDoer performs the adapter's HTTP calls through http_request. It records
+// the last host code/status so the status ask can tell a denied grant (-2)
+// from a transport failure (-3). It never logs a header or body.
+type ftDoer struct {
+	lastCode   int32
+	lastStatus int
+}
+
+var errFTTransport = errors.New("fiskaltrust: host call failed")
+
+func (d *ftDoer) Do(r fiskaltrust.Request) (fiskaltrust.Response, error) {
+	d.lastCode, d.lastStatus = 0, 0
+	reqJSON, _ := json.Marshal(map[string]any{
+		"method":   r.Method,
+		"url":      r.URL,
+		"headers":  r.Header,
+		"body_b64": base64.StdEncoding.EncodeToString(r.Body),
+	})
+	respBuf, code := callBuf(func(dp, dc uint32) int32 {
+		rp, rl := ptrOf(reqJSON)
+		return httpRequest(rp, rl, dp, dc)
+	})
+	if code < 0 {
+		d.lastCode = code
+		return fiskaltrust.Response{}, errFTTransport
+	}
+	var resp struct {
+		Status  int    `json:"status"`
+		BodyB64 string `json:"body_b64"`
+	}
+	if json.Unmarshal(respBuf, &resp) != nil {
+		d.lastCode = -3
+		return fiskaltrust.Response{}, errFTTransport
+	}
+	body, _ := base64.StdEncoding.DecodeString(resp.BodyB64)
+	d.lastStatus = resp.Status
+	return fiskaltrust.Response{Status: resp.Status, Body: body}, nil
+}
+
+// ftStore keeps the NON-secret failed-mode flag in plugin storage. There is
+// no guest delete, and the real host refuses an empty value (storage_set -3):
+// Delete writes the non-empty marker "cleared", which reads as unset.
+type ftStore struct{}
+
+func (ftStore) Get(k string) (string, bool) {
+	b, ok := storageRead(k)
+	if !ok || len(b) == 0 || string(b) == ftStoreCleared {
+		return "", false
+	}
+	return string(b), true
+}
+func (ftStore) Set(k, v string) { storagePut(k, []byte(v)) }
+func (ftStore) Delete(k string) { storagePut(k, []byte(ftStoreCleared)) }
+
+// ftStoreCleared marks a deleted key (see ftStore).
+const ftStoreCleared = "cleared"
+
+// ftLogger writes the adapter's reason-code lines to log_write.
+type ftLogger struct{}
+
+func (ftLogger) Logf(format string, args ...any) { logf("tax-de: "+format, args...) }
+
+func newFiskaltrust(rec cloudCredential, d *ftDoer) *fiskaltrust.Provider {
+	return fiskaltrust.New(fiskaltrust.Config{
+		Environment: rec.Environment,
+		CashBoxID:   rec.AccountID,
+		AccessToken: fiskaltrust.NewSecret(rec.AccessToken),
+		Logger:      ftLogger{},
+		Store:       ftStore{},
+	}, d)
+}
+
+// handleFiskaltrustSign answers fiscal.sign.ask for a shop whose active
+// provider is fiskaltrust. The receipt is built (and refused if unbalanced)
+// exactly as on the fiskaly path; failures are unreachable, never fabricated.
+func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
+	receipt, err := fiscalsign.BuildReceipt(req, fiscalsign.Options{BusinessTip: businessTipTreatment()})
+	if err != nil {
+		logf("tax-de: fiscal.sign.ask: REFUSING to sign sale %s (receipt does not reconcile). Answering cannot-sign.", req.SaleID)
+		fmt.Print(string(fiscalsign.CannotSign().JSON()))
+		os.Exit(0)
+	}
+	saleType := "sale"
+	if req.IsReturn() {
+		saleType = "return"
+	}
+	ev, res := newFiskaltrust(rec, &ftDoer{}).Finish(tseprovider.Sale{
+		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments,
+		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID,
+	})
+	switch res.Kind {
+	case tseprovider.KindOK:
+		fmt.Print(string(fiscalsign.Approved(fiscalsign.TSEEvidence{
+			TransactionNumber:  ev.TransactionNumber,
+			SignatureCounter:   ev.SignatureCounter,
+			SerialNumber:       ev.SerialNumber,
+			StartTime:          ev.StartTime,
+			LogTime:            ev.LogTime,
+			Signature:          ev.Signature,
+			SignatureAlgorithm: ev.SignatureAlgorithm,
+		}).WithReceiptQR(ev.QRCodeData).JSON()))
+	case tseprovider.KindCannotSign:
+		fmt.Print(string(fiscalsign.CannotSign().JSON()))
+	default:
+		logf("tax-de: fiscal.sign.ask: sale %s NOT signed (fiskaltrust %s) -- answering unreachable", req.SaleID, res.Reason)
+		fmt.Print(string(fiscalsign.Unreachable().JSON()))
+	}
+	os.Exit(0)
+}
+
+// providerStatus is the answer of fiscal.provider.status.ask (contract
+// fiscal-sign-ask.md 1.18.0). It never carries the credential.
+type providerStatus struct {
+	Status       string   `json:"status"`
+	Step         string   `json:"step,omitempty"`
+	HTTPStatus   int      `json:"http_status,omitempty"`
+	Host         string   `json:"host,omitempty"`
+	Environments []string `json:"environments"`
+	FailedMode   bool     `json:"failed_mode"`
+}
+
+// statusStep maps an adapter reason code to a contract step code.
+func statusStep(reason string, d *ftDoer) string {
+	switch reason {
+	case "ft_no_credential", "ft_bad_credential":
+		return "no_credential"
+	case "ft_no_possystem_id", "ft_bad_environment":
+		return "not_permitted" // production is not supported until a production PosSystemId exists
+	case "ft_auth":
+		return "auth"
+	case "ft_transport":
+		if d.lastCode == -2 {
+			return "not_permitted" // no granted net: host (H1: seam not built yet)
+		}
+		return "transport"
+	case "ft_http_5xx", "ft_http_other", "ft_bad_request", "ft_operation_conflict":
+		return "http_status"
+	}
+	return "parse"
+}
+
+func printStatus(s providerStatus) {
+	if s.Environments == nil {
+		s.Environments = []string{}
+	}
+	fmt.Print(string(mustJSON(s)))
+	os.Exit(0)
+}
+
+// handleProviderStatusAsk answers fiscal.provider.status.ask for op test
+// (an authenticated /echo) and op recover (the zero receipt). Sandbox only:
+// environments is [sandbox]; production is not supported.
+func handleProviderStatusAsk(raw []byte) {
+	var env struct {
+		Payload struct {
+			Op string `json:"op"`
+		} `json:"payload"`
+	}
+	_ = json.Unmarshal(raw, &env)
+	op := env.Payload.Op
+	envs := []string{fiskaltrust.EnvSandbox}
+	if op != "test" && op != "recover" {
+		printStatus(providerStatus{Status: "failed", Step: "parse", Environments: envs})
+	}
+	rec, code := readCloudCredential()
+	switch {
+	case code == -2:
+		printStatus(providerStatus{Status: "failed", Step: "not_permitted", Environments: envs})
+	case code < 0 || rec.Provider != providerFiskaltrust:
+		printStatus(providerStatus{Status: "failed", Step: "no_credential", Environments: envs})
+	}
+	d := &ftDoer{}
+	p := newFiskaltrust(rec, d)
+	host := ""
+	if rec.Environment == fiskaltrust.EnvSandbox {
+		host = sandboxHost // reported only when it is the sandbox host
+	}
+	var res tseprovider.Result
+	if op == "recover" {
+		res = p.ZeroReceipt("recover-"+time.Now().UTC().Format(time.RFC3339), time.Now())
+	} else {
+		_, res = p.Status()
+	}
+	_, failedMode := ftStore{}.Get(fiskaltrust.FailedModeKey)
+	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode}
+	if res.Kind != tseprovider.KindOK {
+		out.Status, out.Step = "failed", statusStep(res.Reason, d)
+	}
+	printStatus(out)
+}

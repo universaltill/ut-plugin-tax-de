@@ -336,11 +336,24 @@ Known gaps #5/#6/#7.
   answer kinds); `providertest/` is its contract suite; `tsefake/` (build tag
   `tsefake`) is a test-only fake that signs nothing real.
 - Today's fiskaly client in `src/main.go` is NOT behind it (deferred, ADR-0226
-  amendment 2026-11-29 item 3) and there is no provider selector yet.
+  amendment 2026-11-29 item 3). Selector (WP3, v0.15.0, `src/fiscaltrust.go`):
+  `fiscal_credential_get` returns provider `fiskaltrust` -> adapter; -1/-2 or
+  another provider -> the fiskaly path untouched (a wasmrun test proves the
+  stdout and HTTP calls byte-identical).
 - `fiskaltrust/` (ut-docs#7296, WP1) is the fiskaltrust cloud CashBox adapter
-  (PosSystem API v2 `/echo`, `/sign`): **stub-tested, not wired, no sandbox
-  run**; `src/main.go` does not import it and the manifest carries no
-  fiskaltrust `net:` grant. Types in `api.go` are hand-derived from the
+  (PosSystem API v2 `/echo`, `/sign`): **wired (v0.15.0), shadow/test only,
+  sandbox not yet run**; `src/fiscaltrust.go` builds it per dispatch with an
+  `http_request` Doer, sandbox only (production = `ft_no_possystem_id`), and
+  answers `fiscal.provider.status.ask` (op `test` = `/echo`, op `recover` = zero
+  receipt; steps `no_credential|http_status|auth|parse|transport|not_permitted`).
+  **The manifest carries NO fiskaltrust `net:` grant and no `provider_permissions`
+  (HOLD H1: the provider-scoped grant seam is not in core)**: until that card
+  lands the host refuses the call (-2), Test answers `not_permitted` and sign
+  answers `unreachable`; do not add a plain `net:` line as a shortcut (it would
+  be granted for every provider). The token never reaches log_write,
+  storage_set or any answer (wasmrun tests). **Compatibility trap:** the build
+  imports `fiscal_credential_get`, so it needs core >= 0.36.8 (an older core
+  cannot instantiate it; `min_pos_version` gates nothing, ut-docs#3288). Types in `api.go` are hand-derived from the
   swagger (schema names cited, spec pinned by sha256 in
   `fiskaltrust/testdata/`); `ftstub/` is its test-only stand-in. Facts the
   swagger does not give are marked **[U]** in the code: do not turn one into

@@ -540,6 +540,13 @@ func handleFiscalSignAsk(raw []byte) {
 		os.Exit(0)
 	}
 
+	// ut-docs#7296 WP3: a fiskaltrust record from the main till selects the
+	// fiskaltrust adapter. -1/-2 (nothing stored / refused) or another
+	// provider's record leave today's fiskaly path below untouched.
+	if rec, code := readCloudCredential(); code == 0 && rec.Provider == providerFiskaltrust {
+		handleFiskaltrustSign(req, rec)
+	}
+
 	apiKey := strings.TrimSpace(setting("fiskaly_api_key"))
 	apiSecret := strings.TrimSpace(setting("fiskaly_api_secret"))
 	tssID := strings.TrimSpace(setting("fiskaly_tss_id"))
@@ -960,6 +967,9 @@ func main() {
 	switch {
 	case ev.Type == "fiscal.sign.ask":
 		handleFiscalSignAsk(raw)
+
+	case ev.Type == "fiscal.provider.status.ask":
+		handleProviderStatusAsk(raw)
 
 	case ev.Type == "tax.rate.ask":
 		handleTaxRateAsk(raw)

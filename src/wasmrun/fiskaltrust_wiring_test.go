@@ -1,0 +1,456 @@
+package wasmrun_test
+
+// WP3 of ut-docs#7296 (epic #7812): the compiled plugin selects the
+// fiskaltrust adapter when core's fiscal_credential_get hands back a
+// fiskaltrust record, answers fiscal.provider.status.ask, and keeps today's
+// fiskaly path byte-identical otherwise. Germany is shadow/test only
+// (ADR-0040): nothing here is a compliance claim. All values are
+// placeholders; the HTTP layer is the swagger-derived ftstub, never a network.
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider/fiskaltrust"
+	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider/fiskaltrust/ftstub"
+)
+
+const (
+	ftBox   = "11111111-2222-4333-8444-555555555555"
+	ftToken = "tok-SECRET-do-not-leak-123"
+)
+
+func ftRecord(env string) string {
+	return `{"kind":"cloud_account","provider":"fiskaltrust","account_id":"` + ftBox +
+		`","access_token":"` + ftToken + `","environment":"` + env + `"}`
+}
+
+// ftHost is a host whose http_request is the ftstub; it never has fiskaly
+// settings, so a fiskaly call would be an unconfigured failure.
+func ftHost(stub *ftstub.Stub, cred string) *stubHost {
+	h := &stubHost{settings: map[string]string{}, storage: map[string][]byte{}, credJSON: cred}
+	h.respond = func(c httpCall) (int, string, bool) {
+		hdr := c.Headers
+		r, err := stub.Do(fiskaltrust.Request{
+			Method: c.Method, URL: c.URL, Header: hdr,
+			Token: fiskaltrust.NewSecret(hdr[fiskaltrust.HeaderAccessToken]), Body: []byte(c.Body()),
+		})
+		if err != nil {
+			return 0, "", false
+		}
+		return r.Status, string(r.Body), true
+	}
+	return h
+}
+
+// logsAndStorage is everything the guest put where a secret must never go.
+func logsAndStorage(h *stubHost) string {
+	var sb strings.Builder
+	sb.WriteString(strings.Join(h.logs, "\n"))
+	for k, v := range h.storage {
+		sb.WriteString("\n" + k + "=" + string(v))
+	}
+	return sb.String()
+}
+
+func decodeAnswer(t *testing.T, out string) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &m); err != nil {
+		t.Fatalf("answer is not JSON: %v\n%q", err, out)
+	}
+	return m
+}
+
+const statusTest = `{"type":"fiscal.provider.status.ask","payload":{"op":"test"}}`
+const statusRecover = `{"type":"fiscal.provider.status.ask","payload":{"op":"recover"}}`
+
+// The fiskaly path is byte-identical when the host has no record (-1) or
+// refuses (-2): the same stdout, the same HTTP calls as before WP3.
+func TestWP3_NoCredentialKeepsFiskalyPathByteIdentical(t *testing.T) {
+	wasm := buildWasm(t)
+	base, hb := run(t, wasm, configuredHost(scriptedFiskaly(t)), signAskEvent)
+	for name, code := range map[string]int32{"nothing_stored_-1": 0, "refused_-2": -2} {
+		h := configuredHost(scriptedFiskaly(t))
+		h.credCode = code
+		out, h := run(t, wasm, h, signAskEvent)
+		if out != base {
+			t.Errorf("%s: stdout differs from the pre-WP3 answer:\n got %q\nwant %q", name, out, base)
+		}
+		if len(h.calls) != len(hb.calls) {
+			t.Fatalf("%s: %d calls, want %d", name, len(h.calls), len(hb.calls))
+		}
+		for i := range h.calls {
+			if h.calls[i].URL != hb.calls[i].URL || h.calls[i].Body() != hb.calls[i].Body() {
+				t.Errorf("%s: call %d differs", name, i)
+			}
+		}
+		for _, c := range h.calls {
+			if strings.Contains(c.URL, "fiskaltrust") {
+				t.Errorf("%s: fiskaltrust host called", name)
+			}
+		}
+	}
+}
+
+// A record for another provider is not fiskaltrust: still the fiskaly path.
+func TestWP3_OtherProviderRecordKeepsFiskalyPath(t *testing.T) {
+	wasm := buildWasm(t)
+	h := configuredHost(scriptedFiskaly(t))
+	h.credJSON = `{"kind":"cloud_account","provider":"fiskaly_managed","account_id":"x","access_token":"y","environment":"sandbox"}`
+	out, h := run(t, wasm, h, signAskEvent)
+	if !strings.Contains(out, `"approved"`) {
+		t.Fatalf("fiskaly path not taken: %q", out)
+	}
+	if !strings.Contains(h.calls[0].URL, "fiskaly.com") {
+		t.Errorf("first call %s", h.calls[0].URL)
+	}
+}
+
+func TestWP3_FiskaltrustSignApprovedAndSecretNeverLeaks(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), signAskEvent)
+	got := decodeAnswer(t, out)
+	if got["status"] != "approved" {
+		t.Fatalf("status = %v\nout %q\nlogs %v", got["status"], out, h.logs)
+	}
+	tse, _ := got["tse"].(map[string]any)
+	if tse == nil || !strings.Contains(tse["signature"].(string), ftstub.Marker) {
+		t.Errorf("evidence not from the fiskaltrust adapter: %v", got["tse"])
+	}
+	reqs := stub.Requests()
+	if len(reqs) != 1 || !strings.HasSuffix(reqs[0].URL, "/sign") || !strings.HasPrefix(reqs[0].URL, fiskaltrust.SandboxBaseURL) {
+		t.Fatalf("requests = %+v", reqs)
+	}
+	if reqs[0].Header[fiskaltrust.HeaderCashBoxID] != ftBox {
+		t.Errorf("cashbox header missing")
+	}
+	var body struct {
+		Moment string `json:"cbReceiptMoment"`
+		Ref    string `json:"cbReceiptReference"`
+	}
+	if json.Unmarshal(reqs[0].Body, &body) != nil || body.Moment != "2026-08-19T10:31:02Z" || body.Ref != "sale-abc" {
+		t.Errorf("moment/ref not taken from the sale: %+v", body)
+	}
+	if h.credReads != 1 {
+		t.Errorf("fiscal_credential_get called %d times, want once per dispatch", h.credReads)
+	}
+	for _, leak := range []string{ftToken} {
+		if strings.Contains(out, leak) || strings.Contains(logsAndStorage(h), leak) {
+			t.Errorf("secret %q leaked into stdout, log_write or storage_set", leak)
+		}
+	}
+	for _, c := range h.calls {
+		if strings.Contains(c.URL, "fiskaly.com") {
+			t.Errorf("fiskaly host called on the fiskaltrust path: %s", c.URL)
+		}
+	}
+}
+
+func TestWP3_FiskaltrustSignFailuresAnswerUnreachable(t *testing.T) {
+	wasm := buildWasm(t)
+	cases := map[string]func(*stubHost){
+		"transport_-3": func(h *stubHost) {
+			h.respond = func(httpCall) (int, string, bool) { return 0, "", false }
+			h.httpFailCode = -3
+		},
+		"denied_-2": func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 0, "", false } },
+		"http_401":  func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 401, `{}`, true } },
+		"http_503":  func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 503, ``, true } },
+	}
+	for name, mod := range cases {
+		h := ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox"))
+		mod(h)
+		out, h := run(t, wasm, h, signAskEvent)
+		if got := decodeAnswer(t, out); got["status"] != "unreachable" {
+			t.Errorf("%s: status = %v, want unreachable (%q)", name, got["status"], out)
+		}
+		if strings.Contains(logsAndStorage(h), ftToken) {
+			t.Errorf("%s: token leaked", name)
+		}
+	}
+}
+
+func TestWP3_FiskaltrustProductionIsNotSupportedAndSendsNothing(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), signAskEvent)
+	if got := decodeAnswer(t, out); got["status"] != "unreachable" {
+		t.Errorf("status = %v", got["status"])
+	}
+	if n := len(stub.Requests()); n != 0 {
+		t.Errorf("%d requests for production, want 0 (ft_no_possystem_id)", n)
+	}
+}
+
+// An unbalanced receipt is refused before anything is sent, as on the fiskaly path.
+func TestWP3_FiskaltrustRefusesUnbalancedReceipt(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	ev := `{"type":"fiscal.sign.ask","payload":{"sale_id":"s1","currency":"EUR","total":1000,"tendered_at":"2026-08-19T10:31:02Z",
+	"payments":[{"method":"card","amount":900}],"vat_breakdown":[{"rate_bp":1900,"net":1000,"tax":0}]}}`
+	out, _ := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ev)
+	if got := decodeAnswer(t, out); got["status"] != "cannot-sign" {
+		t.Errorf("status = %v, want cannot-sign (%q)", got["status"], out)
+	}
+	if len(stub.Requests()) != 0 {
+		t.Errorf("a request was sent for a refused receipt")
+	}
+}
+
+func TestWP3_StatusTestOK(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), statusTest)
+	got := decodeAnswer(t, out)
+	if got["status"] != "ok" {
+		t.Fatalf("answer %q", out)
+	}
+	if got["host"] != "possystem-api-sandbox.fiskaltrust.eu" {
+		t.Errorf("host = %v", got["host"])
+	}
+	if envs, _ := got["environments"].([]any); len(envs) != 1 || envs[0] != "sandbox" {
+		t.Errorf("environments = %v, want [sandbox] only", got["environments"])
+	}
+	if got["http_status"] != float64(200) {
+		t.Errorf("http_status = %v", got["http_status"])
+	}
+	if fm, _ := got["failed_mode"].(bool); fm {
+		t.Errorf("failed_mode true on a healthy box")
+	}
+	if strings.Contains(out, ftToken) || strings.Contains(logsAndStorage(h), ftToken) {
+		t.Errorf("token leaked")
+	}
+	if r := stub.Requests(); len(r) != 1 || !strings.HasSuffix(r[0].URL, "/echo") {
+		t.Errorf("requests %+v", r)
+	}
+}
+
+func TestWP3_StatusTestSteps(t *testing.T) {
+	wasm := buildWasm(t)
+	type tc struct {
+		name, step string
+		httpStatus float64
+		setup      func(*stubHost)
+	}
+	deny := func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 0, "", false } }
+	cases := []tc{
+		{"no_credential", "no_credential", 0, func(h *stubHost) { h.credJSON, h.credCode = "", 0 }},
+		{"not_permitted_credential_refused", "not_permitted", 0, func(h *stubHost) { h.credCode = -2 }},
+		{"not_permitted_http_denied", "not_permitted", 0, deny},
+		{"transport", "transport", 0, func(h *stubHost) { deny(h); h.httpFailCode = -3 }},
+		{"auth", "auth", 401, func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 401, `{}`, true } }},
+		{"http_status_5xx", "http_status", 503, func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 503, ``, true } }},
+		{"parse_echo_mismatch", "parse", 200, func(h *stubHost) {
+			h.respond = func(httpCall) (int, string, bool) { return 200, `{"Message":"other"}`, true }
+		}},
+		{"parse_not_json", "parse", 200, func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 200, `<html>`, true } }},
+		{"production_not_supported", "not_permitted", 0, func(h *stubHost) { h.credJSON = ftRecord("production") }},
+	}
+	for _, c := range cases {
+		h := ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox"))
+		c.setup(h)
+		out, h := run(t, wasm, h, statusTest)
+		got := decodeAnswer(t, out)
+		if got["status"] != "failed" || got["step"] != c.step {
+			t.Errorf("%s: answer %q, want failed/%s", c.name, out, c.step)
+		}
+		if c.httpStatus != 0 && got["http_status"] != c.httpStatus {
+			t.Errorf("%s: http_status = %v, want %v", c.name, got["http_status"], c.httpStatus)
+		}
+		if envs, _ := got["environments"].([]any); len(envs) != 1 || envs[0] != "sandbox" {
+			t.Errorf("%s: environments = %v", c.name, got["environments"])
+		}
+		if strings.Contains(out, ftToken) || strings.Contains(logsAndStorage(h), ftToken) {
+			t.Errorf("%s: token leaked", c.name)
+		}
+	}
+}
+
+// The status ask with the fiskaly path active (no fiskaltrust record) is a
+// plain failure, never a call.
+func TestWP3_StatusWithoutFiskaltrustRecordMakesNoHTTPCall(t *testing.T) {
+	wasm := buildWasm(t)
+	h := configuredHost(scriptedFiskaly(t))
+	out, h := run(t, wasm, h, statusTest)
+	if got := decodeAnswer(t, out); got["status"] != "failed" || got["step"] != "no_credential" {
+		t.Errorf("answer %q", out)
+	}
+	if len(h.calls) != 0 {
+		t.Errorf("%d HTTP calls", len(h.calls))
+	}
+}
+
+func TestWP3_StatusUnknownOpIsRefused(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	out, _ := run(t, wasm, ftHost(stub, ftRecord("sandbox")),
+		`{"type":"fiscal.provider.status.ask","payload":{"op":"wipe"}}`)
+	if got := decodeAnswer(t, out); got["status"] != "failed" || got["step"] != "parse" {
+		t.Errorf("answer %q", out)
+	}
+	if len(stub.Requests()) != 0 {
+		t.Errorf("request sent for an unknown op")
+	}
+}
+
+// Failed mode: a sign sets the non-secret flag, the test reports it, recover
+// sends the zero receipt and clears it, the next test reports it cleared.
+func TestWP3_FailedModeThenRecover(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	stub.SetFailedMode(true)
+	h := ftHost(stub, ftRecord("sandbox"))
+
+	out, h := run(t, wasm, h, signAskEvent)
+	if got := decodeAnswer(t, out); got["status"] != "unreachable" {
+		t.Fatalf("failed-mode sign = %q, want unreachable", out)
+	}
+	if _, ok := h.storage[fiskaltrust.FailedModeKey]; !ok {
+		t.Fatalf("failed-mode flag not stored; storage %v", h.storage)
+	}
+
+	out, h = run(t, wasm, h, statusTest)
+	if got := decodeAnswer(t, out); got["status"] != "ok" || got["failed_mode"] != true {
+		t.Errorf("test during failed mode = %q, want ok + failed_mode:true", out)
+	}
+
+	before := len(stub.Requests())
+	out, h = run(t, wasm, h, statusRecover)
+	got := decodeAnswer(t, out)
+	if got["status"] != "ok" || got["failed_mode"] == true {
+		t.Errorf("recover = %q", out)
+	}
+	reqs := stub.Requests()[before:]
+	if len(reqs) != 1 || !strings.HasSuffix(reqs[0].URL, "/sign") {
+		t.Fatalf("recover requests %+v", reqs)
+	}
+	var zero struct {
+		Case  uint64 `json:"ftReceiptCase"`
+		Items []any  `json:"cbChargeItems"`
+	}
+	_ = json.Unmarshal(reqs[0].Body, &zero)
+	if zero.Case != fiskaltrust.ReceiptCaseZero || len(zero.Items) != 0 {
+		t.Errorf("not a zero receipt: %s", reqs[0].Body)
+	}
+	if v, ok := h.storage[fiskaltrust.FailedModeKey]; ok && len(v) > 0 && string(v) != "cleared" {
+		t.Errorf("flag not cleared: %q", v)
+	}
+	out, h = run(t, wasm, h, statusTest)
+	if got := decodeAnswer(t, out); got["failed_mode"] == true {
+		t.Errorf("failed_mode still reported after recover: %q", out)
+	}
+	if strings.Contains(logsAndStorage(h), ftToken) {
+		t.Errorf("token leaked")
+	}
+}
+
+func TestWP3_RecoverFailureKeepsFlagAndNamesStep(t *testing.T) {
+	wasm := buildWasm(t)
+	h := ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox"))
+	h.storage[fiskaltrust.FailedModeKey] = []byte("2026-12-03T10:00:00Z")
+	h.respond = func(httpCall) (int, string, bool) { return 503, ``, true }
+	out, h := run(t, wasm, h, statusRecover)
+	got := decodeAnswer(t, out)
+	if got["status"] != "failed" || got["step"] != "http_status" || got["failed_mode"] != true {
+		t.Errorf("answer %q", out)
+	}
+	if len(h.storage[fiskaltrust.FailedModeKey]) == 0 {
+		t.Errorf("flag cleared by a failed recovery")
+	}
+}
+
+func TestWP3_ManifestWiring(t *testing.T) {
+	b, err := os.ReadFile("../../manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		MinPOS      string   `json:"min_pos_version"`
+		Permissions []string `json:"permissions"`
+		Hooks       []struct {
+			Event string `json:"event"`
+		} `json:"hooks"`
+		ProviderPermissions any `json:"provider_permissions"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.MinPOS != "0.36.8" {
+		t.Errorf("min_pos_version = %s, want 0.36.8 (the core release carrying fiscal_credential_get)", m.MinPOS)
+	}
+	hasHook, hasPerm := false, false
+	for _, h := range m.Hooks {
+		hasHook = hasHook || h.Event == "fiscal.provider.status.ask"
+	}
+	for _, p := range m.Permissions {
+		hasPerm = hasPerm || p == "fiscal:credential"
+		// H1: the provider-scoped grant seam is not in core yet: no fiskaltrust net grant.
+		if strings.Contains(p, "fiskaltrust") {
+			t.Errorf("permission %q: no fiskaltrust net grant until the provider-scoped seam lands", p)
+		}
+	}
+	if !hasHook || !hasPerm {
+		t.Errorf("manifest needs hook fiscal.provider.status.ask (%v) and permission fiscal:credential (%v)", hasHook, hasPerm)
+	}
+	if m.ProviderPermissions != nil {
+		t.Errorf("provider_permissions must not be added before core supports it")
+	}
+}
+
+// Tester WP3 sweep: the token must be absent from stdout, log_write and
+// storage_set on EVERY new path, including when the cloud echoes the token
+// back in an error body (a hostile/buggy server must not make the guest copy it).
+func TestWP3_TokenNeverLeaksOnAnyPath(t *testing.T) {
+	wasm := buildWasm(t)
+	echo := func(status int) func(httpCall) (int, string, bool) {
+		return func(c httpCall) (int, string, bool) {
+			return status, `{"error":"bad token ` + ftToken + `","echo":"` + c.Headers[fiskaltrust.HeaderAccessToken] + `"}`, true
+		}
+	}
+	unbalanced := `{"type":"fiscal.sign.ask","payload":{"sale_id":"s1","currency":"EUR","total":1000,"tendered_at":"2026-08-19T10:31:02Z",
+	"payments":[{"method":"card","amount":900}],"vat_breakdown":[{"rate_bp":1900,"net":1000,"tax":0}]}}`
+	cases := []struct {
+		name, event, env string
+		mod              func(*stubHost)
+	}{
+		{"sign_ok", signAskEvent, "sandbox", nil},
+		{"sign_production", signAskEvent, "production", nil},
+		{"sign_unbalanced", unbalanced, "sandbox", nil},
+		{"sign_401_echo", signAskEvent, "sandbox", func(h *stubHost) { h.respond = echo(401) }},
+		{"sign_500_echo", signAskEvent, "sandbox", func(h *stubHost) { h.respond = echo(500) }},
+		{"sign_422_echo", signAskEvent, "sandbox", func(h *stubHost) { h.respond = echo(422) }},
+		{"test_ok", statusTest, "sandbox", nil},
+		{"test_401_echo", statusTest, "sandbox", func(h *stubHost) { h.respond = echo(401) }},
+		{"test_503_echo", statusTest, "sandbox", func(h *stubHost) { h.respond = echo(503) }},
+		{"recover_ok", statusRecover, "sandbox", nil},
+		{"recover_500_echo", statusRecover, "sandbox", func(h *stubHost) { h.respond = echo(500) }},
+		{"unknown_op", `{"type":"fiscal.provider.status.ask","payload":{"op":"` + ftToken + `"}}`, "sandbox", nil},
+	}
+	for _, c := range cases {
+		h := ftHost(ftstub.New(ftBox, ftToken), ftRecord(c.env))
+		if c.mod != nil {
+			c.mod(h)
+		}
+		out, h := run(t, wasm, h, c.event)
+		if strings.Contains(out, ftToken) || strings.Contains(logsAndStorage(h), ftToken) {
+			t.Errorf("%s: token reached stdout/log_write/storage_set\nstdout %q\nlogs+storage %q", c.name, out, logsAndStorage(h))
+		}
+	}
+}
+
+// Negative probe: the leak detector used above does fire when a secret IS
+// present in logs or storage (otherwise the sweep above would be vacuous).
+func TestWP3_LeakDetectorProbe(t *testing.T) {
+	h := &stubHost{storage: map[string][]byte{"k": []byte("x" + ftToken)}}
+	if !strings.Contains(logsAndStorage(h), ftToken) {
+		t.Fatal("detector misses a token in storage")
+	}
+	h = &stubHost{logs: []string{"msg " + ftToken}}
+	if !strings.Contains(logsAndStorage(h), ftToken) {
+		t.Fatal("detector misses a token in logs")
+	}
+}
