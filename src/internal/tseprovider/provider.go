@@ -99,6 +99,14 @@ type Sale struct {
 	SaleID, SaleType string
 	VAT              []fiscalsign.VATAmount
 	Payments         []fiscalsign.PaymentAmount
+	// Moment is when the sale happened (UTC). REQUIRED by a provider that signs
+	// a request body containing it (fiskaltrust): the zero value is refused
+	// (unreachable, nothing sent), because a clock fallback would make a retry a
+	// different body under the same operation id. Wiring must always set it.
+	Moment time.Time
+	// ReceiptRef is the caller's unique receipt reference. Optional: the sale
+	// id is used when empty.
+	ReceiptRef string
 }
 
 // Evidence mirrors fiskalyparse.SignEvidence plus ClientID.

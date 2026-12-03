@@ -337,8 +337,65 @@ Known gaps #5/#6/#7.
   `tsefake`) is a test-only fake that signs nothing real.
 - Today's fiskaly client in `src/main.go` is NOT behind it (deferred, ADR-0226
   amendment 2026-11-29 item 3) and there is no provider selector yet.
-- Never import `tsefake`/`providertest` from `src/main.go`;
-  `scripts/check-no-fake-provider.sh` (+ its `.test.sh`) enforces it.
+- `fiskaltrust/` (ut-docs#7296, WP1) is the fiskaltrust cloud CashBox adapter
+  (PosSystem API v2 `/echo`, `/sign`): **stub-tested, not wired, no sandbox
+  run**; `src/main.go` does not import it and the manifest carries no
+  fiskaltrust `net:` grant. Types in `api.go` are hand-derived from the
+  swagger (schema names cited, spec pinned by sha256 in
+  `fiskaltrust/testdata/`); `ftstub/` is its test-only stand-in. Facts the
+  swagger does not give are marked **[U]** in the code: do not turn one into
+  an assumption, settle it in the owner-supervised sandbox run.
+  - Failure -> declared unsigned -> zero receipt: every outage, auth, 5xx,
+    conflict, failed-mode or missing/foreign-evidence answer is `unreachable`
+    with a short `ft_*` reason code (core then declares the sale unsigned,
+    ADR-0056). `cannot-sign` (`ft_rejected_content`) ONLY for a `/sign` 400
+    whose ProblemDetails has a non-empty structured `errors` map where every
+    key is a ChargeItems/PayItems path; free text is never matched and every
+    other 400 (rate limit, operation-id reuse, queue not started, config) is
+    `unreachable` `ft_bad_request`. A 200/201 is ok only with `ftState`
+    present, country 0x4445, a queue item id and `cbReceiptReference`
+    mirroring the request. Recovery from
+    fiskaltrust's failed mode is the zero receipt (`Provider.ZeroReceipt`,
+    `ftReceiptCase 0x4445_2000_0000_2000`), a NEW record signed at its own
+    time that clears the `ft.failed_mode_since` flag; it never re-signs sales
+    of the outage.
+  - **Never sign late (ADR-0056):** the late-signing receipt-case flag
+    (`0x0001_0000`) is never sent, a sale keeps ONE operation id (UUIDv5 of
+    the sale id) so a retry of a request that ARRIVED replays the original
+    answer, and `/echo` never sends `Message: null` (it forces a cloud config
+    reset). **This holds only for a request that arrived.** The adapter has no
+    staleness guard: calling `Finish` again for a sale whose request never
+    arrived would create its FIRST signature late (old `cbReceiptMoment`, TSE
+    time now, no late flag). ADR-0056 compliance therefore rests on core
+    never re-asking a never-arrived request: wiring and reconcile work must
+    NOT call `Finish` again for a sale already declared unsigned.
+  - **Retry-body invariant:** a retry of a sale must send the identical body
+    (same `ReceiptRef`, `Moment`, VAT rows and payments), because the
+    operation id is per sale and fiskaltrust answers a changed body with a
+    conflict. Wiring must pass the same values every time.
+  - The `ft.failed_mode_since` flag (and `Status` `Usable=false`) survives a
+    later healthy `/sign` until a zero receipt is sent: by design (manual
+    recovery trigger), not an oversight.
+  - The access token is a `Secret` (unprintable by reflection, `Reveal()` only
+    for the header) and travels in `Request.Token`, never in `Request.Header`.
+  - Not mapped yet, all unreachable `ft_unmapped_sale` with nothing sent:
+    `sale_type` `return` (the swagger refund examples use Quantity -1,
+    negative amounts, the 0x0002_0000 flag on pay items and
+    `cbPreviousReceiptReference`: **[U]**, settle in the sandbox), a zero
+    `Sale.Moment` (no clock fallback), an unknown VAT bucket or non-JSON-number
+    amount, an empty sale. Header values are validated (`ft_bad_credential`).
+  - **[U] sandbox item:** which non-zero global `ftState` flags coexist with a
+    valid signature. The swagger's only example shows `0x08` on a signed
+    receipt with its QR. Until answered, any non-zero flag is `unreachable`
+    (fail safe, never fabricated), which may declare a really-signed receipt
+    unsigned. Do not wire before this is answered.
+  - The access token goes only in the `x-cashbox-accesstoken` header: never
+    in a Reason, a log line, the Store or the evidence (spy-logger test).
+  - Production is `NotSupported` (`ft_no_possystem_id`) until a production
+    PosSystemId exists.
+- Never import `tsefake`/`providertest`/`fiskaltrust/ftstub` from
+  `src/main.go`; `scripts/check-no-fake-provider.sh` (+ its `.test.sh`)
+  enforces it.
   Run `go test -tags tsefake ./src/internal/...` too.
 
 ## Before committing
