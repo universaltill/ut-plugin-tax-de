@@ -45,6 +45,10 @@ type SaleRow struct {
 	Total     int64     `json:"total"`
 	TaxLines  []TaxLine `json:"tax_lines"`
 	Payments  []Payment `json:"payments"`
+	// NotSigned mirrors core's explicit "not signed" marker (ADR-0241
+	// Decision 4.2): the sale completed without a signature. Carried into the
+	// booking text so a sale is never presented as signed in the export.
+	NotSigned bool `json:"not_signed"`
 }
 
 // TaxLine is one tax band's net/tax totals within a sale (money.Money wire
@@ -304,6 +308,9 @@ func buildHeaderRow1(settings Settings, sachkontenLaenge, wjBeginn, festschreibu
 	return strings.Join(fields, ";")
 }
 
+// notSignedSuffix marks a not-signed sale in the DATEV Buchungstext.
+const notSignedSuffix = " - nicht signiert"
+
 func buildDataRow(s SaleRow, tl TaxLine, belegdatum string, settings Settings) string {
 	gross := tl.Net + tl.Tax
 	if gross < 0 {
@@ -319,6 +326,10 @@ func buildDataRow(s SaleRow, tl TaxLine, belegdatum string, settings Settings) s
 	// was truncated to 36 while Belegfeld 1 (ReceiptNo) wasn't truncated at
 	// all, the actual overflow risk.
 	buchungstext := truncate(fmt.Sprintf("Kassenverkauf %s", s.ReceiptNo), 60)
+	if s.NotSigned {
+		// Marker kept whole: shorten the receipt number part, not the marker.
+		buchungstext = truncate(fmt.Sprintf("Kassenverkauf %s", s.ReceiptNo), 60-len(notSignedSuffix)) + notSignedSuffix
+	}
 	belegfeld1 := truncate(s.ReceiptNo, 36)
 
 	fields := make([]string, dataColumnCount)

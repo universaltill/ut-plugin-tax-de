@@ -168,13 +168,14 @@ and its independent review, for the full finding):**
    and that queue are gone.** The plugin answers `fiscal.sign.ask` — a
    blocking, tender-phase point with a 3000 ms budget and a
    `proceed-and-declare` policy — so core provides the journal marker,
-   receipt outage notice, operator alert and background re-ask. A failure
+   receipt outage notice and operator alert. Core never re-asks for a signature in the background (ADR-0056). A failure
    is now declared and visible, and the sale still never blocks on
    connectivity (ADR-0003 intact).
 
-   What is **still unresolved**, exactly as ADR-0025 flags it: whether an
-   unsigned-then-backfilled sale satisfies KassenSichV's "irreversible,
-   tamper-proof at time of transaction" requirement. That needs real
+   What is **still unresolved**, exactly as ADR-0025 flags it: whether a
+   sale left permanently unsigned after a declared outage is an acceptable
+   treatment under §146a AO (ADR-0044 Decision 5, ADR-0056; open, gate G10
+   of ADR-0241). That needs real
    TSE-vendor/legal confirmation and is **not decided by this plugin**. A
    local/hardware TSE (dongle or TSE-integrated printer) may still be the
    right primary target for exactly that reason — ADR-0044 Decision 2 says
@@ -307,8 +308,9 @@ and its independent review, for the full finding):**
 - Failure handling — never returns a fabricated signature, and never signs
   a receipt whose VAT side and payment side disagree. On either, it answers
   `unreachable` and core applies proceed-and-declare (journal marker,
-  receipt outage notice, operator alert, background re-ask). The plugin's
-  own `unsigned_queue` was removed in v0.4.0 — core owns retry now.
+  receipt outage notice, operator alert). The plugin's
+  own `unsigned_queue` was removed in v0.4.0; nothing retries signing in the
+  background (ADR-0056).
 
 **Confirmed 2026-08-18 (SIGN DE only — see the status table above for exactly
 what this does and doesn't prove):**
@@ -348,8 +350,9 @@ what this does and doesn't prove):**
   partially consumed on the first attempt (e.g. `start` succeeded but
   `finish` failed) — that retry can conflict forever instead of draining.
   The plugin's own retry queue was removed in v0.4.0, but this survives
-  unchanged: **core** now re-asks with `retry: true`, against the same
-  deterministic `txID`. The fix is to `GET` the transaction on
+  unchanged: **core** used to re-ask with `retry: true` against the same
+  deterministic `txID`; ADR-0056 now forbids belated signing, so core no longer
+  re-asks in the background (stale text corrected 2026-12-04). The fix is to `GET` the transaction on
   `start_failed` and adopt an existing `FINISHED` signature — real 2xx
   evidence, never inferring "400 means it was signed", which would break
   the never-fabricate rule.
@@ -382,8 +385,7 @@ worked.
 
 `sale.completed` has been **removed**, along with this plugin's own
 `unsigned_queue`. Core owns the entire failure surface properly now
-(journal marker, receipt outage notice, operator alert, background re-ask
-with `retry: true`), so a second private retry loop was redundant — and an
+(journal marker, receipt outage notice, operator alert; no background re-ask, ADR-0056), so a second private retry loop was redundant — and an
 independent review proved it was actively harmful: with both hooks live,
 every *successfully signed* sale was immediately re-signed against the same
 `tx_id`, which fiskaly rejects because that transaction is already
