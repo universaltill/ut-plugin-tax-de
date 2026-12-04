@@ -428,3 +428,31 @@ func decodeCP1252(b []byte) string {
 	}
 	return sb.String()
 }
+
+// ADR-0241 Decision 4.2 (ut-docs#7874): unit test of the per-sale Build() only.
+// Production does NOT reach this path on a current core: a core that sends
+// eod_closes routes the DATEV entry to BuildFromCloses, which carries no
+// per-sale data, so this marker appears only for the legacy per-sale call
+// (a pre-#1005 core, which sends no not_signed field either). Do not read a
+// pass here as "German exports carry the marker" (review H1; follow-up
+// recorded in the dev notes). The marker survives the 60-char Buchungstext
+// limit.
+func TestBuild_NotSignedSaleCarriesAnExplicitMarker(t *testing.T) {
+	signed := oneSale19("R-1", "2026-02-21T10:15:00Z")
+	unsigned := oneSale19("R-2", "2026-02-21T10:15:00Z")
+	unsigned[0].NotSigned = true
+	long := oneSale19(strings.Repeat("L", 50), "2026-02-21T10:15:00Z")
+	long[0].NotSigned = true
+	for name, tc := range map[string]struct {
+		rows []SaleRow
+		want bool
+	}{"signed": {signed, false}, "unsigned": {unsigned, true}, "long receipt no": {long, true}} {
+		res, err := Build("2026-02-01", "2026-02-28", tc.rows, validSettings(), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Contains(string(res.Content), "nicht signiert"); got != tc.want {
+			t.Errorf("%s: marker present = %v, want %v\n%s", name, got, tc.want, res.Content)
+		}
+	}
+}
