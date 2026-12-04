@@ -13,11 +13,16 @@ package main
 // log_write, storage_set or any answer; the adapter's own logger prints
 // reason codes only.
 //
-// NET GRANT (HOLD H1, ut-docs ADR-0226): manifest.json holds NO net: line for
-// a fiskaltrust host, because the provider-scoped grant seam
-// (provider_permissions) is not built in core yet. Until it lands the host's
-// http_request refuses the sandbox host (-2), so Test and sign answer
-// not_permitted / unreachable. This is expected, not a bug.
+// NET GRANT (ut-docs#7838, ADR-0226 amendment H1): manifest.json grants the
+// sandbox host only as provider_permissions.fiskaltrust, never as a plain
+// net: permission. The grant is provider-scoped: core counts it only while
+// fiskaltrust is the selected provider in sandbox mode. A core older than
+// 0.36.10 does not know the field: it refuses the marketplace-signed release
+// (its signature check re-marshals the manifest without the field) and keeps
+// the plugin version it has, so min_pos_version is 0.36.10. Only an unsigned
+// developer build loads there: the field is ignored, http_request refuses
+// the sandbox host (-2) and Test / sign answer not_permitted / unreachable.
+// A test pins the grant to sandboxHost; production gets no host here.
 
 import (
 	"encoding/base64"
@@ -34,15 +39,16 @@ import (
 
 // Host function added with the core release that carries WP2 (0.36.8):
 // buffer ABI, -1 nothing stored, -2 refused. A core that predates it cannot
-// instantiate this build (wazero missing import; ut-docs#3288), hence
-// manifest min_pos_version 0.36.8.
+// instantiate this build (wazero missing import; ut-docs#3288): the import
+// needs core >= 0.36.8 (manifest min_pos_version is 0.36.10 since v0.16.0,
+// for provider_permissions).
 //
 //go:wasmimport ut fiscal_credential_get
 func fiscalCredentialGet(dstPtr, dstCap uint32) int32
 
 const (
 	providerFiskaltrust = "fiskaltrust"
-	sandboxHost         = "possystem-api-sandbox.fiskaltrust.eu"
+	sandboxHost         = fiskaltrust.SandboxHost
 )
 
 // cloudCredential is the record fiscal_credential_get returns. Its String

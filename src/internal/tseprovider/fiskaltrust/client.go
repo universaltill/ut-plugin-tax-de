@@ -77,6 +77,11 @@ const (
 	EnvProduction = "production"
 )
 
+// SandboxHost is the only fiskaltrust host the manifest grants, and only as
+// provider_permissions.fiskaltrust (ut-docs#7838): active while fiskaltrust is
+// the selected provider in sandbox mode. Production has no host here.
+const SandboxHost = "possystem-api-sandbox.fiskaltrust.eu"
+
 // SandboxPosSystemID is our sandbox PosSystemId (not a secret). The zero uuid
 // is also allowed by the sandbox. Production needs a PosSystemId issued by
 // fiskaltrust after PosCreator registration: none exists yet, so production is
