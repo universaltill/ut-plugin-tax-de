@@ -379,13 +379,13 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	// 0.36.10 is the first core that knows provider_permissions (ut-docs#7838).
+	// 0.37.1 is the first core that knows provider_permissions (ut-docs#7838).
 	// An older core re-marshals the signed manifest through a struct without
 	// the field, so the marketplace signature fails there: it refuses this
 	// release and keeps the version it has. ut-cloud refuses the upload when
 	// the field is used below this minimum.
-	if m.MinPOS != "0.36.10" {
-		t.Errorf("min_pos_version = %s, want 0.36.10 (the first core release that knows provider_permissions)", m.MinPOS)
+	if m.MinPOS != "0.37.1" {
+		t.Errorf("min_pos_version = %s, want 0.37.1 (the first core release that knows provider_permissions)", m.MinPOS)
 	}
 	hasHook, hasPerm := false, false
 	for _, h := range m.Hooks {

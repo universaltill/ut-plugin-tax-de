@@ -2,7 +2,7 @@
 
 Date: 2026-12-04. Branch: `feat/7838-provider-permissions`. Author: Sonnet 5.5 (Dev).
 Combined Tester + Reviewer: Fable 5.2, separate agent, fresh context.
-Verdict: **approve after fixes**. **Do not merge before the core release 0.36.10
+Verdict: **approve after fixes**. **Do not merge before the core release 0.37.1
 is out**: the merge auto-tags and publishes v0.16.0.
 
 Germany stays shadow/test only. No compliance claim. The real fiskaltrust
@@ -18,7 +18,7 @@ Review record: this file.
 
 - `manifest.json` 0.16.0: `provider_permissions: {"fiskaltrust":
   ["net:possystem-api-sandbox.fiskaltrust.eu"]}`. No fiskaltrust line in the
-  plain `permissions`, no production host. `min_pos_version` 0.36.10.
+  plain `permissions`, no production host. `min_pos_version` 0.37.1.
 - `fiskaltrust.SandboxHost` is the single source of the host name; a test
   pins the manifest grant to it.
 - README, CLAUDE.md and the header of `src/fiscaltrust.go` describe the grant.
@@ -27,7 +27,7 @@ Review record: this file.
 
 | # | Sev | Finding | Status |
 |---|---|---|---|
-| P1 | High | `min_pos_version` stayed 0.36.8 and the docs said an older core "ignores the unknown field" and answers `not_permitted`. That is true only for an unsigned developer build. A core before 0.36.10 **refuses the marketplace-signed 0.16.0** (its signature check re-marshals the manifest without the field) and keeps the version it has. | Fixed: `min_pos_version` 0.36.10, `TestWP3_ManifestWiring` pins it, README / CLAUDE.md / source comment corrected. ut-cloud now refuses an upload that uses the field below 0.36.10. |
+| P1 | High | `min_pos_version` stayed 0.36.8 and the docs said an older core "ignores the unknown field" and answers `not_permitted`. That is true only for an unsigned developer build. A core before 0.37.1 **refuses the marketplace-signed 0.16.0** (its signature check re-marshals the manifest without the field) and keeps the version it has. | Fixed: `min_pos_version` 0.37.1, `TestWP3_ManifestWiring` pins it, README / CLAUDE.md / source comment corrected. ut-cloud now refuses an upload that uses the field below 0.37.1. |
 | P2 | Info | `scripts/validate.sh` does not know `provider_permissions`. | Accepted: it does not reject unknown fields; core and ut-cloud validate the field. |
 | P3 | Info | Nothing withholds 0.16.0 from an older till at delivery (the catalogue filter does not read `min_pos_version`, ut-docs#3288). The old till's signature refusal is the safeguard: the update fails there with a signature error and 0.15.0 stays. | Open, reported on the card (not a plugin change). |
 
@@ -64,5 +64,5 @@ Review record: this file.
 
 ## Release order
 
-1. Core 0.36.10 released. 2. Merge this PR (auto-tag v0.16.0, publish).
+1. Core 0.37.1 released. 2. Merge this PR (auto-tag v0.16.0, publish).
 3. Owner-supervised sandbox run.

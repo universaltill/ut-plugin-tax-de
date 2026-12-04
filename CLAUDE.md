@@ -351,10 +351,10 @@ Known gaps #5/#6/#7.
   — the sandbox host only, provider-scoped: core counts it only while
   fiskaltrust is the selected provider in sandbox mode. Never add a plain `net:`
   fiskaltrust line (it would be granted for every provider) and never a
-  production host (none until a production PosSystemId exists).** **Old cores (< 0.36.10)
+  production host (none until a production PosSystemId exists).** **Old cores (< 0.37.1)
   refuse the signed v0.16.0 release** (their signature check re-marshals the
   manifest without the unknown field, so it fails as an invalid signature) and
-  keep the version they have (0.15.0); `min_pos_version` is 0.36.10 and
+  keep the version they have (0.15.0); `min_pos_version` is 0.37.1 and
   ut-cloud refuses an upload using the field below it. Only an unsigned
   developer build loads on an old core: the field is ignored, the host refuses
   the call (-2), Test answers `not_permitted` and sign answers `unreachable`.
@@ -362,7 +362,7 @@ Known gaps #5/#6/#7.
   storage_set or any answer (wasmrun tests). **Compatibility trap:** the build
   imports `fiscal_credential_get`, so it needs core >= 0.36.8 (an older core
   cannot instantiate it; the till's own `min_pos_version` check gates nothing,
-  ut-docs#3288). v0.16.0 needs core >= 0.36.10 (see the net grant above). Types in `api.go` are hand-derived from the
+  ut-docs#3288). v0.16.0 needs core >= 0.37.1 (see the net grant above). Types in `api.go` are hand-derived from the
   swagger (schema names cited, spec pinned by sha256 in
   `fiskaltrust/testdata/`); `ftstub/` is its test-only stand-in. Facts the
   swagger does not give are marked **[U]** in the code: do not turn one into

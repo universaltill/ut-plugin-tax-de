@@ -17,9 +17,9 @@ package main
 // sandbox host only as provider_permissions.fiskaltrust, never as a plain
 // net: permission. The grant is provider-scoped: core counts it only while
 // fiskaltrust is the selected provider in sandbox mode. A core older than
-// 0.36.10 does not know the field: it refuses the marketplace-signed release
+// 0.37.1 does not know the field: it refuses the marketplace-signed release
 // (its signature check re-marshals the manifest without the field) and keeps
-// the plugin version it has, so min_pos_version is 0.36.10. Only an unsigned
+// the plugin version it has, so min_pos_version is 0.37.1. Only an unsigned
 // developer build loads there: the field is ignored, http_request refuses
 // the sandbox host (-2) and Test / sign answer not_permitted / unreachable.
 // A test pins the grant to sandboxHost; production gets no host here.
@@ -40,7 +40,7 @@ import (
 // Host function added with the core release that carries WP2 (0.36.8):
 // buffer ABI, -1 nothing stored, -2 refused. A core that predates it cannot
 // instantiate this build (wazero missing import; ut-docs#3288): the import
-// needs core >= 0.36.8 (manifest min_pos_version is 0.36.10 since v0.16.0,
+// needs core >= 0.36.8 (manifest min_pos_version is 0.37.1 since v0.16.0,
 // for provider_permissions).
 //
 //go:wasmimport ut fiscal_credential_get

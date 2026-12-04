@@ -8,7 +8,7 @@
   "canonical_type": "tax",
   "runtime": "wasm",
   "device_arch": "any",
-  "min_pos_version": "0.36.10",
+  "min_pos_version": "0.37.1",
   "countries": [
     "DE"
   ],
