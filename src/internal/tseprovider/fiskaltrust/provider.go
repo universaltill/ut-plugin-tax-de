@@ -29,7 +29,12 @@ type Config struct {
 	PosSystemID string // optional override; default per environment
 	Logger      Logger // optional
 	Store       Store  // optional; in-memory when nil
-	Now         func() time.Time
+	// AllowProductionInit is the explicit owner-confirmation switch for ever
+	// sending an initial-operation receipt to a production queue. Default
+	// false. Production is still NotSupported in precheck (no production
+	// PosSystemId), so today this flag can only ever keep the path closed.
+	AllowProductionInit bool
+	Now                 func() time.Time
 }
 
 // Provider implements tseprovider.Provider over the fiskaltrust PosSystem API.
@@ -60,19 +65,18 @@ func New(cfg Config, doer Doer) *Provider {
 func (p *Provider) Capabilities() tseprovider.Capabilities {
 	return tseprovider.Capabilities{
 		NeedsInternet: true,
-		Supports:      []tseprovider.Op{tseprovider.OpFinish, tseprovider.OpStatus},
+		Supports:      []tseprovider.Op{tseprovider.OpFinish, tseprovider.OpStatus, tseprovider.OpRegister},
 	}
 }
 
-// Not offered in v1 (fiskaltrust signs a receipt in one /sign call; Register
-// is the held initial-operation receipt, Export is the held /journal card).
+// Not offered in v1 (fiskaltrust signs a receipt in one /sign call; Export is
+// the held /journal card). Register is the explicit initial-operation receipt.
 func (p *Provider) Start(string) tseprovider.Result            { return tseprovider.NotSupported() }
 func (p *Provider) Update(tseprovider.Sale) tseprovider.Result { return tseprovider.NotSupported() }
 func (p *Provider) Export(tseprovider.ExportRange) (tseprovider.Export, tseprovider.Result) {
 	return tseprovider.Export{}, tseprovider.NotSupported()
 }
 func (p *Provider) SyncTime(time.Time) tseprovider.Result { return tseprovider.NotSupported() }
-func (p *Provider) Register() tseprovider.Result          { return tseprovider.NotSupported() }
 func (p *Provider) Deregister() tseprovider.Result        { return tseprovider.NotSupported() }
 
 // Cancel is not offered: nothing can be cancelled once /sign was sent, and an
@@ -129,6 +133,12 @@ func (p *Provider) call(base, posSystem, path, opID string, body []byte) (Respon
 func (p *Provider) noteSign(o Outcome) {
 	p.lastWarning = o.Warning
 	p.credRejected = o.CredentialRejected
+	switch {
+	case o.QueueStopped:
+		p.setQueueState(QueueOutOfService)
+	case o.Result.Kind == tseprovider.KindOK:
+		p.setQueueState(QueueReady)
+	}
 	if o.FailedMode {
 		if _, set := p.store.Get(FailedModeKey); !set {
 			p.store.Set(FailedModeKey, p.cfg.Now().UTC().Format(time.RFC3339))
@@ -138,6 +148,7 @@ func (p *Provider) noteSign(o Outcome) {
 
 // Finish signs the sale with one /sign call under the sale's operation id.
 func (p *Provider) Finish(sale tseprovider.Sale) (tseprovider.Evidence, tseprovider.Result) {
+	start := p.cfg.Now()
 	base, pos, bad, failed := p.precheck()
 	if failed {
 		p.logf("finish", bad)
@@ -161,10 +172,152 @@ func (p *Provider) Finish(sale tseprovider.Sale) (tseprovider.Evidence, tseprovi
 	o := MapSign(resp.Status, resp.Body, derr, ref)
 	p.noteSign(o)
 	p.logf("finish", o.Result)
+	if o.QueueStopped && p.mayInit() {
+		// The queue never got its initial-operation receipt and this sale has
+		// NO real signature (stopped queue: placeholder only). Start the queue
+		// once, then re-send THIS sale once under a new operation id.
+		// The init always goes out (it heals the queue for the NEXT sale), but
+		// the re-send only fits core's fiscal.sign.ask budget if little time
+		// is spent; otherwise this sale stays unsigned (ft_queue_stopped).
+		if io := p.sendInit(base, pos); io.Result.Kind == tseprovider.KindOK && p.cfg.Now().Sub(start) <= ResendBudget {
+			if o2, ok := p.resend(sale, base, pos); ok {
+				o = o2
+			}
+		}
+	}
 	if o.Result.Kind != tseprovider.KindOK {
 		return tseprovider.Evidence{}, o.Result
 	}
 	return o.Evidence, o.Result
+}
+
+// ResendBudget is the longest a Finish may have run for the re-send after the
+// init to still be attempted: core's fiscal.sign.ask budget is 3000 ms and the
+// re-send is a second network round trip.
+const ResendBudget = 1300 * time.Millisecond
+
+// mayInit: an initial-operation receipt may be sent only to the sandbox (or,
+// behind the explicit AllowProductionInit switch, production) and only while
+// none reached fiskaltrust yet for this CashBox. precheck has already
+// refused production; the switch keeps the path explicit and closed.
+func (p *Provider) mayInit() bool {
+	switch p.cfg.Environment {
+	case EnvSandbox:
+	case EnvProduction:
+		if !p.cfg.AllowProductionInit {
+			return false
+		}
+	default:
+		return false
+	}
+	_, sent := p.store.Get(InitSentKey(p.cfg.CashBoxID))
+	return !sent
+}
+
+// sendInit sends the ONE initial-operation receipt (empty item arrays, no
+// late-signing flag, deterministic operation id per CashBox id). The store key
+// ft.init_sent.<CashBoxID> is set whenever the request reached fiskaltrust
+// (an answered 200/201, or 409 = already processed under that id), healed
+// or not, so it is never sent twice. A transport error, 401, 5xx or an
+// undecodable answer does NOT mark it: nothing is known to have been
+// processed, and a later attempt (next stopped sale or Save + Test) may retry
+// under the same operation id. Each attempt is one request, never a loop.
+func (p *Provider) sendInit(base, pos string) Outcome {
+	ref := "init-" + shortID(p.cfg.CashBoxID)
+	// The moment is fixed at the first attempt and reused, so a replay under
+	// the same operation id sends a byte-identical body (else 409).
+	moment, ok := p.store.Get(initMomentKey(p.cfg.CashBoxID))
+	if !ok {
+		moment = p.cfg.Now().UTC().Format(time.RFC3339)
+		p.store.Set(initMomentKey(p.cfg.CashBoxID), moment)
+	}
+	body, merr := json.Marshal(ReceiptRequest{
+		FtReceiptCase:      ReceiptCaseInitialOperation,
+		CbReceiptReference: ref,
+		CbReceiptMoment:    moment,
+		CbChargeItems:      []ChargeItem{},
+		CbPayItems:         []PayItem{},
+	})
+	if merr != nil {
+		o := unreachable("ft_unmapped_sale", "")
+		p.logf("init", o.Result)
+		return o
+	}
+	resp, derr := p.call(base, pos, PathSign, initOperationID(p.cfg.CashBoxID), body)
+	o := MapInit(resp.Status, resp.Body, derr, ref)
+	if o.Reached {
+		p.store.Set(InitSentKey(p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
+	}
+	switch {
+	case o.Result.Kind == tseprovider.KindOK:
+		p.setQueueState(QueueInitialOperationSent)
+	case o.QueueStopped:
+		p.setQueueState(QueueOutOfService)
+	}
+	if o.CredentialRejected {
+		p.credRejected = true
+	}
+	p.logf("init", o.Result)
+	return o
+}
+
+// resend signs the same sale once more after a healthy initial operation,
+// under a NEW operation id (the first id may replay the stopped answer). The
+// first attempt carried no real signature, so no second one can exist. ok is
+// false when the sale cannot be built (cannot happen: it built the first time).
+func (p *Provider) resend(sale tseprovider.Sale, base, pos string) (Outcome, bool) {
+	opID := retryOperationID(sale.SaleID)
+	req, err := p.buildSale(sale, opID)
+	if err != nil {
+		return Outcome{}, false
+	}
+	body, merr := json.Marshal(req)
+	if merr != nil {
+		return Outcome{}, false
+	}
+	resp, derr := p.call(base, pos, PathSign, opID, body)
+	o := MapSign(resp.Status, resp.Body, derr, req.CbReceiptReference)
+	p.noteSign(o)
+	p.logf("finish_retry", o.Result)
+	return o, true
+}
+
+// Register sends the explicit initial-operation receipt that starts a fresh
+// cloud CashBox queue (sandbox only; production stays NotSupported). It is
+// idempotent: when the start receipt already reached fiskaltrust for this
+// CashBox id it answers OK without a request. The Save + Test path calls it
+// once on a fresh queue.
+func (p *Provider) Register() tseprovider.Result {
+	base, pos, bad, failed := p.precheck()
+	if failed {
+		p.logf("register", bad)
+		return bad
+	}
+	if p.QueueState() == QueueReady {
+		return tseprovider.OK() // a sale was signed: the queue is already running
+	}
+	if !p.mayInit() {
+		if _, sent := p.store.Get(InitSentKey(p.cfg.CashBoxID)); sent {
+			return tseprovider.OK()
+		}
+		return tseprovider.NotSupported()
+	}
+	return p.sendInit(base, pos).Result
+}
+
+// setQueueState records the last known queue state (non-secret), writing only
+// on change so the plugin storage is not hit on every sale.
+func (p *Provider) setQueueState(state string) {
+	if cur, _ := p.store.Get(QueueStateKey); cur != state {
+		p.store.Set(QueueStateKey, state)
+	}
+}
+
+// QueueState is the last known queue state: QueueOutOfService,
+// QueueInitialOperationSent, QueueReady, or "" when never observed.
+func (p *Provider) QueueState() string {
+	s, _ := p.store.Get(QueueStateKey)
+	return s
 }
 
 // ZeroReceipt sends fiskaltrust's zero receipt (ftReceiptCase 0x..2000) that
@@ -239,6 +392,9 @@ func (p *Provider) Status() (tseprovider.Health, tseprovider.Result) {
 	if p.lastWarning != "" && p.lastWarning != "credential_rejected" {
 		warns = append(warns, p.lastWarning)
 	}
+	if p.QueueState() == QueueOutOfService && p.lastWarning != "queue_stopped" {
+		warns = append(warns, "queue_stopped")
+	}
 	if _, set := p.store.Get(FailedModeKey); set && p.lastWarning != "failed_mode" {
 		warns = append(warns, "failed_mode")
 	}
@@ -246,7 +402,7 @@ func (p *Provider) Status() (tseprovider.Health, tseprovider.Result) {
 		return tseprovider.Health{Warnings: warns}, o.Result
 	}
 	_, inFailedMode := p.store.Get(FailedModeKey)
-	return tseprovider.Health{Registered: true, Usable: !p.credRejected && !inFailedMode, Warnings: warns}, o.Result
+	return tseprovider.Health{Registered: true, Usable: !p.credRejected && !inFailedMode && p.QueueState() != QueueOutOfService, Warnings: warns}, o.Result
 }
 
 // Format keeps the credential out of any fmt output of a Provider: fmt cannot

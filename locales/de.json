@@ -41,5 +41,8 @@
   "tax_de.setting.datev_erloeskonten.label": "Erlöskonten",
   "tax_de.setting.datev_erloeskonten.help": "Erlöskonto je Steuersatz. Wird an der Kasse bearbeitet.",
   "tax_de.setting.datev_bu_schluessel.label": "BU-Schlüssel",
-  "tax_de.setting.datev_bu_schluessel.help": "BU-Schlüssel je Steuersatz. Wird an der Kasse bearbeitet."
+  "tax_de.setting.datev_bu_schluessel.help": "BU-Schlüssel je Steuersatz. Wird an der Kasse bearbeitet.",
+  "tax_de.ft_queue_state.out_of_service": "Queue außer Betrieb: Die fiskaltrust-Queue wurde noch nicht gestartet, daher werden Verkäufe nicht signiert.",
+  "tax_de.ft_queue_state.initial_operation_sent": "Inbetriebnahme gesendet: Die fiskaltrust-Queue wurde gestartet.",
+  "tax_de.ft_queue_state.ready": "Bereit: Die fiskaltrust-Queue signiert Verkäufe."
 }

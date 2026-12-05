@@ -41,5 +41,8 @@
   "tax_de.setting.datev_erloeskonten.label": "Revenue accounts",
   "tax_de.setting.datev_erloeskonten.help": "Revenue account per tax rate. Edited on the till.",
   "tax_de.setting.datev_bu_schluessel.label": "Tax keys (BU)",
-  "tax_de.setting.datev_bu_schluessel.help": "BU tax key per tax rate. Edited on the till."
+  "tax_de.setting.datev_bu_schluessel.help": "BU tax key per tax rate. Edited on the till.",
+  "tax_de.ft_queue_state.out_of_service": "Queue out of service: the fiskaltrust queue has not been started yet, so sales are not signed.",
+  "tax_de.ft_queue_state.initial_operation_sent": "Initial operation sent: the fiskaltrust queue has been started.",
+  "tax_de.ft_queue_state.ready": "Ready: the fiskaltrust queue is signing sales."
 }

@@ -196,6 +196,10 @@ type providerStatus struct {
 	Host         string   `json:"host,omitempty"`
 	Environments []string `json:"environments"`
 	FailedMode   bool     `json:"failed_mode"`
+	// QueueState is the last known cloud queue state for the fiscal-provider
+	// page: "out_of_service", "initial_operation_sent" or "ready"; omitted
+	// when never observed. Locale keys: tax_de.ft_queue_state.<state>.
+	QueueState string `json:"queue_state,omitempty"`
 }
 
 // statusStep maps an adapter reason code to a contract step code.
@@ -255,13 +259,23 @@ func handleProviderStatusAsk(raw []byte) {
 		host = sandboxHost // reported only when it is the sandbox host
 	}
 	var res tseprovider.Result
+	echoStatus := 0
 	if op == "recover" {
 		res = p.ZeroReceipt("recover-"+time.Now().UTC().Format(time.RFC3339), time.Now())
 	} else {
 		_, res = p.Status()
+		echoStatus = d.lastStatus
+		if res.Kind == tseprovider.KindOK && rec.Environment == fiskaltrust.EnvSandbox {
+			// Save + Test of a fresh queue: send the initial-operation receipt
+			// once (Register is a no-op once it reached fiskaltrust). Its
+			// outcome is reported as queue_state, never as a failed test: the
+			// credential and the host are proven by the echo above.
+			p.Register()
+			d.lastStatus = echoStatus
+		}
 	}
 	_, failedMode := ftStore{}.Get(fiskaltrust.FailedModeKey)
-	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode}
+	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode, QueueState: p.QueueState()}
 	if res.Kind != tseprovider.KindOK {
 		out.Status, out.Step = "failed", statusStep(res.Reason, d)
 	}

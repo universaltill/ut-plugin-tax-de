@@ -57,7 +57,9 @@ type Stub struct {
 	seen       map[string]cached
 	nextTx     int64
 	failedMode bool
-	NullEchoes int // /echo calls whose Message was null (a client bug)
+	outOfSvc   bool // queue never started: every sign answers 0x01 until an initial-operation receipt
+	noHeal     bool // the initial-operation receipt does not start the queue
+	NullEchoes int  // /echo calls whose Message was null (a client bug)
 }
 
 // New returns a stub that accepts exactly this CashBox id and token.
@@ -71,6 +73,16 @@ func (s *Stub) Next(r Reply) { s.mu.Lock(); s.script = append(s.script, r); s.mu
 // SetFailedMode makes every non-zero sign answer ftState 0x2 until a zero
 // receipt arrives.
 func (s *Stub) SetFailedMode(on bool) { s.mu.Lock(); s.failedMode = on; s.mu.Unlock() }
+
+// SetOutOfService models a fresh sandbox queue that never got its
+// initial-operation receipt: every /sign answers ftState 0x4445000000000001
+// with only a "SANDBOX" placeholder signature (no TSE evidence) until a
+// receipt with case ReceiptCaseInitialOperation arrives.
+func (s *Stub) SetOutOfService(on bool) { s.mu.Lock(); s.outOfSvc = on; s.mu.Unlock() }
+
+// SetInitDoesNotHeal makes the initial-operation receipt answer 201 but leave
+// the queue out of service.
+func (s *Stub) SetInitDoesNotHeal(on bool) { s.mu.Lock(); s.noHeal = on; s.mu.Unlock() }
 
 // Requests returns every request received, in order.
 func (s *Stub) Requests() []fiskaltrust.Request {
@@ -154,12 +166,32 @@ func (s *Stub) sign(body []byte) fiskaltrust.Response {
 		s.failedMode = false
 		return resp(201, WithRef(Receipt(0x4445_2000_0000_0000, nil), rr.CbReceiptReference))
 	}
+	if rr.FtReceiptCase == fiskaltrust.ReceiptCaseInitialOperation {
+		if s.outOfSvc && !s.noHeal {
+			s.outOfSvc = false
+		}
+		if s.outOfSvc {
+			return resp(201, WithRef(outOfServiceResponse(), rr.CbReceiptReference))
+		}
+		return resp(201, WithRef(Receipt(0x4445_2000_0000_0000, nil), rr.CbReceiptReference))
+	}
+	if s.outOfSvc {
+		return resp(201, WithRef(outOfServiceResponse(), rr.CbReceiptReference))
+	}
 	if s.failedMode {
 		return resp(201, WithRef(DEResponse(0x4445_2000_0000_0002), rr.CbReceiptReference))
 	}
 	tx := s.nextTx
 	s.nextTx++
 	return resp(201, WithRef(receipt(0x4445_2000_0000_0000, deSignatures(tx)), rr.CbReceiptReference))
+}
+
+// outOfServiceResponse is the observed shape of a never-started sandbox
+// queue: state 0x4445000000000001 and one "SANDBOX" placeholder signature.
+func outOfServiceResponse() []byte {
+	return receipt(0x4445_0000_0000_0001, []fiskaltrust.SignatureItem{
+		{FtSignatureFormat: 1, FtSignatureType: 0x4445_2000_0000_0000, Caption: "SANDBOX", Data: "SANDBOX"},
+	})
 }
 
 // Problem builds an application/problem+json body (schema ProblemDetails).
