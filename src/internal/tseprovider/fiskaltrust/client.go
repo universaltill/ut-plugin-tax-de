@@ -119,3 +119,21 @@ func echoOperationID(nowUnixNano int64) string {
 // payItemID is deterministic per (operation, index) so a replay body is
 // byte-identical.
 func payItemID(opID string, i int) string { return uuidV5("pay|" + opID + "|" + strconv.Itoa(i)) }
+
+// initOperationID is the idempotency key of a CashBox's initial-operation
+// receipt: one per CashBox id, so a replay can never start the queue twice.
+func initOperationID(cashBoxID string) string {
+	return uuidV5("init|" + initCaseHex() + "|" + cashBoxID)
+}
+
+// retryOperationID keys the ONE re-send of a sale whose first /sign answered
+// the stopped queue (no real signature exists under the first id).
+func retryOperationID(saleID string) string { return uuidV5("sign-retry|" + saleID) }
+
+// shortID is the first 8 characters of an id, for a readable reference.
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}

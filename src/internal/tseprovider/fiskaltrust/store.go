@@ -1,10 +1,43 @@
 package fiskaltrust
 
-import "sync"
+import (
+	"fmt"
+	"sync"
+)
 
 // FailedModeKey is the NON-secret storage key holding the RFC 3339 time the
 // adapter first saw fiskaltrust in failed mode. Cleared by an ok zero receipt.
 const FailedModeKey = "ft.failed_mode_since"
+
+// InitSentKey(CashBoxID) is the NON-secret key set once the
+// initial-operation receipt reached fiskaltrust for that CashBox (so it is
+// never sent twice). QueueStateKey holds the last known queue state
+// (QueueOutOfService, QueueInitialOperationSent, QueueReady); non-secret.
+const (
+	InitSentKeyPrefix = "ft.init_sent."
+	// InitMomentKeyPrefix keeps the first attempt's cbReceiptMoment so a
+	// replay under the same operation id sends the identical body.
+	InitMomentKeyPrefix = "ft.init_moment."
+	QueueStateKey       = "ft.queue_state"
+
+	QueueOutOfService         = "out_of_service"
+	QueueInitialOperationSent = "initial_operation_sent"
+	QueueReady                = "ready"
+)
+
+// initCaseHex is the receipt case in the keys and the operation id, so a
+// corrected case value gets a fresh id and a fresh "sent" mark.
+func initCaseHex() string { return fmt.Sprintf("%x", ReceiptCaseInitialOperation) }
+
+// InitSentKey is the non-secret store key marking the start receipt as
+// processed for one CashBox id and receipt case.
+func InitSentKey(cashBoxID string) string {
+	return InitSentKeyPrefix + initCaseHex() + "." + cashBoxID
+}
+
+func initMomentKey(cashBoxID string) string {
+	return InitMomentKeyPrefix + initCaseHex() + "." + cashBoxID
+}
 
 // Store is the non-secret key/value store the wiring maps to the plugin's
 // storage_get/storage_set. Never put the access token in it.

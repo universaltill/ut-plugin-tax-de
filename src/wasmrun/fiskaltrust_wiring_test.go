@@ -224,8 +224,67 @@ func TestWP3_StatusTestOK(t *testing.T) {
 	if strings.Contains(out, ftToken) || strings.Contains(logsAndStorage(h), ftToken) {
 		t.Errorf("token leaked")
 	}
-	if r := stub.Requests(); len(r) != 1 || !strings.HasSuffix(r[0].URL, "/echo") {
-		t.Errorf("requests %+v", r)
+	// Save + Test of a fresh queue: the echo, then the one initial-operation receipt.
+	r := stub.Requests()
+	if len(r) != 2 || !strings.HasSuffix(r[0].URL, "/echo") || !strings.HasSuffix(r[1].URL, "/sign") {
+		t.Fatalf("requests %+v", r)
+	}
+	if got["queue_state"] != "initial_operation_sent" {
+		t.Errorf("queue_state = %v", got["queue_state"])
+	}
+	if _, ok := h.storage[fiskaltrust.InitSentKey(ftBox)]; !ok {
+		t.Errorf("init_sent not stored: %v", h.storage)
+	}
+	// a second Test sends only the echo
+	before := len(stub.Requests())
+	out, _ = run(t, wasm, h, statusTest)
+	if n := len(stub.Requests()) - before; n != 1 {
+		t.Errorf("second test sent %d requests, want 1 (echo only)", n)
+	}
+	if got := decodeAnswer(t, out); got["queue_state"] != "initial_operation_sent" {
+		t.Errorf("second queue_state = %v", got["queue_state"])
+	}
+}
+
+// An out-of-service sandbox queue: the sale is signed through the compiled
+// plugin after one init + one re-send; a second sale does not init again.
+func TestWP3_OutOfServiceQueueInitThenSaleSigned(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	stub.SetOutOfService(true)
+	out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), signAskEvent)
+	if got := decodeAnswer(t, out); got["status"] != "approved" {
+		t.Fatalf("answer %q", out)
+	}
+	if n := len(stub.Requests()); n != 3 {
+		t.Errorf("requests = %d, want sale+init+sale", n)
+	}
+	before := len(stub.Requests())
+	out, h = run(t, wasm, h, strings.Replace(signAskEvent, "sale-abc", "sale-def", 1))
+	if got := decodeAnswer(t, out); got["status"] != "approved" {
+		t.Errorf("second answer %q", out)
+	}
+	if n := len(stub.Requests()) - before; n != 1 {
+		t.Errorf("second sale sent %d requests, want 1", n)
+	}
+	if strings.Contains(out, ftToken) || strings.Contains(logsAndStorage(h), ftToken) {
+		t.Errorf("token leaked")
+	}
+}
+
+// Init that does not heal: the test reports out_of_service, no loop.
+func TestWP3_StatusTestOutOfServiceNotHealed(t *testing.T) {
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	stub.SetOutOfService(true)
+	stub.SetInitDoesNotHeal(true)
+	out, _ := run(t, wasm, ftHost(stub, ftRecord("sandbox")), statusTest)
+	got := decodeAnswer(t, out)
+	if got["status"] != "ok" || got["queue_state"] != "out_of_service" {
+		t.Errorf("answer %q", out)
+	}
+	if n := len(stub.Requests()); n != 2 {
+		t.Errorf("requests = %d, want echo+init", n)
 	}
 }
 

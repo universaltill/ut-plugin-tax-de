@@ -2,8 +2,8 @@
 // provider-neutral tseprovider.Provider contract (ut-docs#7296, epic #7812,
 // ADR-0226 D3). It speaks the fiskaltrust PosSystem API v2 (/echo, /sign).
 //
-// STATUS: stub-tested only (ftstub, derived from the swagger). NOT wired into
-// src/main.go, no sandbox run yet, no compliance claim. Germany is shadow/test
+// STATUS: stub-tested only (ftstub, derived from the swagger). Wired into
+// src/main.go (src/fiscaltrust.go), no sandbox run yet, no compliance claim. Germany is shadow/test
 // only (ADR-0040): nothing here is a statement that a fiskaltrust-signed
 // receipt satisfies KassenSichV.
 //
@@ -150,10 +150,18 @@ const (
 // receipt); the exact DE values below follow the middleware reference as read
 // in the design and are verified only in the sandbox run.
 const (
-	ReceiptCasePOS     = receiptCaseCountryDE | 0x0001 // [U] point-of-sale receipt
-	ReceiptCaseZero    = receiptCaseCountryDE | 0x2000 // swagger example RequestReceipt_DailyOperation_ZeroReceipt
-	chargeItemCaseBase = receiptCaseCountryDE
-	payItemCaseCash    = receiptCaseCountryDE | 0x0001 // swagger example: Cash = 0x2000_0000_0001
-	payItemCaseNonCash = receiptCaseCountryDE | 0x0002 // [U]
-	LateSigningFlag    = uint64(0x0001_0000)           // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
+	ReceiptCasePOS  = receiptCaseCountryDE | 0x0001 // [U] point-of-sale receipt
+	ReceiptCaseZero = receiptCaseCountryDE | 0x2000 // swagger example RequestReceipt_DailyOperation_ZeroReceipt
+	// ReceiptCaseInitialOperation is the start receipt of a queue (v2
+	// 0x2000_0000_4001 "Start-receipt lifecycle"; DE v0 equivalent
+	// 0x4445_0001_0000_0003). Sources: the fiskaltrust migration guide
+	// (docs.fiskaltrust.cloud/docs/poscreators/possystem-api/migration-guide-v0-v2)
+	// and fiskaltrust/possystemapi-devkit ReceiptCase.cs InitialOperationReceipt0x4001.
+	// [U] The pinned swagger itself has NO German example for it: the value is
+	// verified only by the owner-supervised sandbox run.
+	ReceiptCaseInitialOperation = receiptCaseCountryDE | 0x4001
+	chargeItemCaseBase          = receiptCaseCountryDE
+	payItemCaseCash             = receiptCaseCountryDE | 0x0001 // swagger example: Cash = 0x2000_0000_0001
+	payItemCaseNonCash          = receiptCaseCountryDE | 0x0002 // [U]
+	LateSigningFlag             = uint64(0x0001_0000)           // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
 )

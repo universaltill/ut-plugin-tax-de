@@ -18,6 +18,14 @@ type Outcome struct {
 	// FailedMode: the answer says fiskaltrust is in failed mode (sets the
 	// non-secret ft.failed_mode_since flag).
 	FailedMode bool
+	// QueueStopped: the global state flags are EXACTLY 0x01 (out of service,
+	// a queue that never got its initial-operation receipt). Combined flags
+	// (0x03, 0x09, ...) are never "stopped" here.
+	QueueStopped bool
+	// Reached: the request was processed by fiskaltrust (a decoded 200/201).
+	// MapInit also counts a 409 (the operation id was already used).
+	// False for transport errors and every other HTTP status.
+	Reached bool
 	// CredentialRejected: 401/403, Health.Usable becomes false.
 	CredentialRejected bool
 }
@@ -121,13 +129,15 @@ func MapSign(status int, body []byte, transportErr error, ref string) Outcome {
 	if reason, warning := ClassifyState(*rr.FtState); reason != "" {
 		o := unreachable(reason, warning)
 		o.FailedMode = reason == "ft_failed_mode"
+		o.QueueStopped = *rr.FtState&ftStateGlobalMask == 0x01
+		o.Reached = true
 		return o
 	}
 	ev, ok := parseEvidence(rr.FtSignatures)
 	if !ok {
 		return unreachable("ft_evidence_missing", "")
 	}
-	return Outcome{Result: tseprovider.OK(), Evidence: ev}
+	return Outcome{Result: tseprovider.OK(), Evidence: ev, Reached: true}
 }
 
 // MapZero maps the answer to a zero (recovery) receipt: same HTTP and state
@@ -146,9 +156,23 @@ func MapZero(status int, body []byte, transportErr error, ref string) Outcome {
 	if reason, warning := ClassifyState(*rr.FtState); reason != "" {
 		o := unreachable(reason, warning)
 		o.FailedMode = reason == "ft_failed_mode"
+		o.QueueStopped = *rr.FtState&ftStateGlobalMask == 0x01
+		o.Reached = true
 		return o
 	}
-	return Outcome{Result: tseprovider.OK()}
+	return Outcome{Result: tseprovider.OK(), Reached: true}
+}
+
+// MapInit maps the answer to an initial-operation receipt: like MapZero, but
+// Reached is also true for a 409 (the fixed operation id was used before, so
+// an earlier send was processed). 422, 401, 5xx and an undecodable 200/201 are
+// NOT reached.
+func MapInit(status int, body []byte, transportErr error, ref string) Outcome {
+	o := MapZero(status, body, transportErr, ref)
+	if transportErr == nil && status == 409 {
+		o.Reached = true
+	}
+	return o
 }
 
 // MapEcho maps an /echo answer; the 200 must echo exactly the sent message.

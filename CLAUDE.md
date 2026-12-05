@@ -415,6 +415,19 @@ Known gaps #5/#6/#7.
     in a Reason, a log line, the Store or the evidence (spy-logger test).
   - Production is `NotSupported` (`ft_no_possystem_id`) until a production
     PosSystemId exists.
+  - **Initial operation (v0.16.1):** `Provider.Register()` / `Finish` send ONE
+    initial-operation receipt (`ReceiptCaseInitialOperation` 0x4445_2000_0000_4001,
+    **[U]** until the sandbox run) to a queue answering exactly global flag
+    0x01; sandbox only (`Config.AllowProductionInit` default false; production
+    is blocked earlier). Store key `ft.init_sent.<CashBoxID>` (since the reviewer fix: `ft.init_sent.<caseHex>.<CashBoxID>`, op id and key carry the case) is set when
+    fiskaltrust processed it (200/201 decoded, or 409 only), never on a transport
+    error/401/5xx. After a healthy init the SAME sale is re-sent once under
+    `retryOperationID(saleID)`; never loops, never replays old sales.
+    `ft.queue_state` (`out_of_service|initial_operation_sent|ready`) feeds the
+    `queue_state` field of the status answer and the `queue_stopped` warning.
+    Re-send skipped past `ResendBudget` (1.3 s). Init moment stored
+    (`ft.init_moment.*`) so a replay body is identical. Save + Test (op `test`)
+    calls Register once; it is skipped when queue state is `ready`.
 - Never import `tsefake`/`providertest`/`fiskaltrust/ftstub` from
   `src/main.go`; `scripts/check-no-fake-provider.sh` (+ its `.test.sh`)
   enforces it.

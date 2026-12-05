@@ -346,6 +346,8 @@ func TestFinish_FailureMappingTable(t *testing.T) {
 	for _, c := range outcomeCases() {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig()
+			// a mapping table, not the init flow: the init was "already sent"
+			r.st.Set(fiskaltrust.InitSentKey(testBox), "x")
 			r.stub.Next(c.reply)
 			ev, res := r.p.Finish(sale())
 			if res.Kind != c.wantKind || res.Reason != c.wantReason {
@@ -652,7 +654,7 @@ func TestCapabilities(t *testing.T) {
 	if !c.NeedsInternet || c.CanSignOffline || c.ExplicitPhases || c.ManagedByUs || c.LocalComponent != "" {
 		t.Errorf("caps = %+v", c)
 	}
-	want := []tseprovider.Op{tseprovider.OpFinish, tseprovider.OpStatus}
+	want := []tseprovider.Op{tseprovider.OpFinish, tseprovider.OpStatus, tseprovider.OpRegister}
 	if fmt.Sprint(c.Supports) != fmt.Sprint(want) {
 		t.Errorf("supports = %v", c.Supports)
 	}
