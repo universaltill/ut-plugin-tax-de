@@ -379,8 +379,13 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.MinPOS != "0.36.8" {
-		t.Errorf("min_pos_version = %s, want 0.36.8 (the core release carrying fiscal_credential_get)", m.MinPOS)
+	// 0.37.1 is the first core that knows provider_permissions (ut-docs#7838).
+	// An older core re-marshals the signed manifest through a struct without
+	// the field, so the marketplace signature fails there: it refuses this
+	// release and keeps the version it has. ut-cloud refuses the upload when
+	// the field is used below this minimum.
+	if m.MinPOS != "0.37.1" {
+		t.Errorf("min_pos_version = %s, want 0.37.1 (the first core release that knows provider_permissions)", m.MinPOS)
 	}
 	hasHook, hasPerm := false, false
 	for _, h := range m.Hooks {
@@ -388,16 +393,16 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	}
 	for _, p := range m.Permissions {
 		hasPerm = hasPerm || p == "fiscal:credential"
-		// H1: the provider-scoped grant seam is not in core yet: no fiskaltrust net grant.
+		// ut-docs#7838: the fiskaltrust grant is provider-scoped only, never a plain permission.
 		if strings.Contains(p, "fiskaltrust") {
-			t.Errorf("permission %q: no fiskaltrust net grant until the provider-scoped seam lands", p)
+			t.Errorf("permission %q: fiskaltrust grants belong in provider_permissions only", p)
 		}
 	}
 	if !hasHook || !hasPerm {
 		t.Errorf("manifest needs hook fiscal.provider.status.ask (%v) and permission fiscal:credential (%v)", hasHook, hasPerm)
 	}
-	if m.ProviderPermissions != nil {
-		t.Errorf("provider_permissions must not be added before core supports it")
+	if m.ProviderPermissions == nil {
+		t.Errorf("provider_permissions missing (ut-docs#7838); the exact grant is pinned in fiskaltrust/manifest_grant_test.go")
 	}
 }
 
