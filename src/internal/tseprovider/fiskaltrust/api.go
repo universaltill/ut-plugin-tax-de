@@ -131,13 +131,13 @@ type ProblemDetails struct {
 // 0x4445 = 'DE', version 2].
 const (
 	SigTypeKassenSichV   uint64 = 0x4445_2000_0000_0001 // with format QRCode = the receipt QR
-	SigTypeTxNumber      uint64 = 0x4445_2000_0010_0017
-	SigTypeSigCounter    uint64 = 0x4445_2000_0010_0018
-	SigTypeStartTime     uint64 = 0x4445_2000_0010_0019
-	SigTypeLogTime       uint64 = 0x4445_2000_0010_001A
-	SigTypeAlgorithm     uint64 = 0x4445_2000_0010_001B
-	SigTypeSignature     uint64 = 0x4445_2000_0010_001D
-	SigTypePublicKey     uint64 = 0x4445_2000_0010_001E
+	SigTypeTxNumber      uint64 = 0x4445_2000_0000_0017
+	SigTypeSigCounter    uint64 = 0x4445_2000_0000_0018
+	SigTypeStartTime     uint64 = 0x4445_2000_0000_0019
+	SigTypeLogTime       uint64 = 0x4445_2000_0000_001A
+	SigTypeAlgorithm     uint64 = 0x4445_2000_0000_001B
+	SigTypeSignature     uint64 = 0x4445_2000_0000_001D
+	SigTypePublicKey     uint64 = 0x4445_2000_0000_001E
 	SigTypeTSESerial     uint64 = 0x4445_2000_0000_0023
 	sigFormatMask        uint64 = 0xFFFF
 	sigFormatQRCode      uint64 = 3

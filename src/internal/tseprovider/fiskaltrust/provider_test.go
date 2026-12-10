@@ -314,8 +314,8 @@ func outcomeCases() []outcomeCase {
 		{"not fiscalised F", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_FFFF_FFFF)}, tseprovider.KindUnreachable, "ft_not_fiscalised"},
 		{"late signing state", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_0000_0008)}, tseprovider.KindUnreachable, "ft_late_signing_state"},
 		{"unknown flag", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_0001_0000)}, tseprovider.KindUnreachable, "ft_state_unknown"},
-		{"evidence missing", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWithout(0, 0x4445_2000_0010_001D)}, tseprovider.KindUnreachable, "ft_evidence_missing"},
-		{"evidence unparseable", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(0x4445_2000_0010_0017, "not-a-number")}, tseprovider.KindUnreachable, "ft_evidence_missing"},
+		{"evidence missing", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWithout(0, fiskaltrust.SigTypeSignature)}, tseprovider.KindUnreachable, "ft_evidence_missing"},
+		{"evidence unparseable", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(fiskaltrust.SigTypeTxNumber, "not-a-number")}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"body not JSON", ftstub.Reply{Status: 201, Body: []byte("garbage")}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"no signatures", ftstub.Reply{Status: 200, Body: ftstub.Receipt(0x4445_2000_0000_0000, nil)}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"empty object 200", ftstub.Reply{Status: 200, Body: []byte(`{}`)}, tseprovider.KindUnreachable, "ft_evidence_missing"},
@@ -324,8 +324,8 @@ func outcomeCases() []outcomeCase {
 		{"austrian country", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4154_2000_0000_0000)}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"queue item id absent", ftstub.Reply{Status: 201, Body: ftstub.WithoutField(ftstub.DEResponse(0x4445_2000_0000_0000), "ftQueueItemID")}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"answer for another receipt", ftstub.Reply{Status: 201, Body: ftstub.WithRef(ftstub.DEResponse(0x4445_2000_0000_0000), "OTHER")}, tseprovider.KindUnreachable, "ft_evidence_missing"},
-		{"huge signature", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(0x4445_2000_0010_001D, strings.Repeat("A", 5<<20))}, tseprovider.KindUnreachable, "ft_evidence_missing"},
-		{"huge algorithm", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(0x4445_2000_0010_001B, strings.Repeat("A", 500))}, tseprovider.KindUnreachable, "ft_evidence_missing"},
+		{"huge signature", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(fiskaltrust.SigTypeSignature, strings.Repeat("A", 5<<20))}, tseprovider.KindUnreachable, "ft_evidence_missing"},
+		{"huge algorithm", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(fiskaltrust.SigTypeAlgorithm, strings.Repeat("A", 500))}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"huge serial", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(0x4445_2000_0000_0023, strings.Repeat("S", 500))}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"too many items", ftstub.Reply{Status: 201, Body: ftstub.DEResponseManyItems(100)}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 	}
@@ -334,7 +334,7 @@ func outcomeCases() []outcomeCase {
 func TestFinish_UnreadSignatureItemsAreIgnoredWhateverTheirSize(t *testing.T) {
 	for _, n := range []int{129, 300, 20000} {
 		r := newRig()
-		r.stub.Next(ftstub.Reply{Status: 201, Body: ftstub.DEResponseWithExtra(0x4445_2000_0010_0014, n)})
+		r.stub.Next(ftstub.Reply{Status: 201, Body: ftstub.DEResponseWithExtra(0x4445_2000_0000_0014, n)})
 		ev, res := r.p.Finish(sale())
 		if res.Kind != tseprovider.KindOK || ev.TransactionNumber != 1 {
 			t.Errorf("unread %d-byte item: %+v %+v", n, ev, res)

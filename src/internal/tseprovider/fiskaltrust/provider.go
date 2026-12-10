@@ -83,6 +83,15 @@ func (p *Provider) Deregister() tseprovider.Result        { return tseprovider.N
 // OK would be a false statement for an already-signed sale.
 func (p *Provider) Cancel(string) tseprovider.Result { return tseprovider.NotSupported() }
 
+// logShape adds the structure of a refused 200/201 answer (EvidenceShape: no
+// body, no id, no data) to the log, so a sandbox run shows WHICH check failed.
+func (p *Provider) logShape(op string, resp Response, derr error, o Outcome, ref string) {
+	if p.cfg.Logger == nil || derr != nil || o.Result.Reason != "ft_evidence_missing" {
+		return
+	}
+	p.cfg.Logger.Logf("fiskaltrust op=%s http=%d shape: %s", op, resp.Status, EvidenceShape(resp.Body, ref))
+}
+
 func (p *Provider) logf(op string, r tseprovider.Result) {
 	if p.cfg.Logger != nil {
 		p.cfg.Logger.Logf("fiskaltrust op=%s kind=%s reason=%s", op, r.Kind, r.Reason)
@@ -172,6 +181,7 @@ func (p *Provider) Finish(sale tseprovider.Sale) (tseprovider.Evidence, tseprovi
 	o := MapSign(resp.Status, resp.Body, derr, ref)
 	p.noteSign(o)
 	p.logf("finish", o.Result)
+	p.logShape("finish", resp, derr, o, ref)
 	if o.QueueStopped && p.mayInit() {
 		// The queue never got its initial-operation receipt and this sale has
 		// NO real signature (stopped queue: placeholder only). Start the queue
@@ -243,7 +253,7 @@ func (p *Provider) sendInit(base, pos string) Outcome {
 		p.logf("init", o.Result)
 		return o
 	}
-	resp, derr := p.call(base, pos, PathSign, initOperationID(p.cfg.CashBoxID), body)
+	resp, derr := p.call(base, pos, PathSign, initOperationID(p.cfg.CashBoxID, moment), body)
 	o := MapInit(resp.Status, resp.Body, derr, ref)
 	if o.Reached {
 		p.store.Set(InitSentKey(p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
@@ -279,6 +289,7 @@ func (p *Provider) resend(sale tseprovider.Sale, base, pos string) (Outcome, boo
 	o := MapSign(resp.Status, resp.Body, derr, req.CbReceiptReference)
 	p.noteSign(o)
 	p.logf("finish_retry", o.Result)
+	p.logShape("finish_retry", resp, derr, o, req.CbReceiptReference)
 	return o, true
 }
 
