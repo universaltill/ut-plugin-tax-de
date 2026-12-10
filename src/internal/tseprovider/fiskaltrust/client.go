@@ -121,9 +121,13 @@ func echoOperationID(nowUnixNano int64) string {
 func payItemID(opID string, i int) string { return uuidV5("pay|" + opID + "|" + strconv.Itoa(i)) }
 
 // initOperationID is the idempotency key of a CashBox's initial-operation
-// receipt: one per CashBox id, so a replay can never start the queue twice.
-func initOperationID(cashBoxID string) string {
-	return uuidV5("init|" + initCaseHex() + "|" + cashBoxID)
+// receipt: one per CashBox id AND first-attempt moment. The moment is stored
+// on this till, so a replay here sends the identical body under the same id and
+// can never start the queue twice; an init another till (or a wiped store)
+// already put at fiskaltrust under the CashBox-only id answered 409 "operation
+// body does not match" for ever and left the queue stopped (sandbox run 2026-12-06).
+func initOperationID(cashBoxID, moment string) string {
+	return uuidV5("init|" + initCaseHex() + "|" + cashBoxID + "|" + moment)
 }
 
 // retryOperationID keys the ONE re-send of a sale whose first /sign answered

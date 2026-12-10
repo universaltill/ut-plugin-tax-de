@@ -2,6 +2,7 @@ package fiskaltrust
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -221,6 +222,7 @@ func parseEvidence(sigs []SignatureItem) (tseprovider.Evidence, bool) {
 	var ev tseprovider.Evidence
 	have := map[uint64]bool{}
 	for _, s := range sigs {
+		s.FtSignatureType = normSigType(s.FtSignatureType)
 		// bound only the fields we read; any other item is ignored whatever its
 		// size (the body cap and the item-count cap already bound them)
 		if limit, read := readLimit[s.FtSignatureType]; read && len(s.Data) > limit {
@@ -272,10 +274,53 @@ func parseEvidence(sigs []SignatureItem) (tseprovider.Evidence, bool) {
 	return ev, true
 }
 
+// normSigType maps the swagger-derived spelling of a TSE evidence type
+// (0x4445_2000_0010_00NN) onto the one the real sandbox answers with
+// (0x4445_2000_0000_00NN, run of 2026-12-10), so either reads as the same field.
+func normSigType(t uint64) uint64 {
+	const swaggerPrefix, realPrefix = 0x4445_2000_0010_0000, 0x4445_2000_0000_0000
+	if t&^0xFFFF == swaggerPrefix {
+		return realPrefix | t&0xFFFF
+	}
+	return t
+}
+
 func rfc3339(s string) (string, bool) {
 	t, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s))
 	if err != nil {
 		return "", false
 	}
 	return t.UTC().Format(time.RFC3339), true
+}
+
+// EvidenceShape describes a /sign answer's STRUCTURE for the log when MapSign
+// refused it as ft_evidence_missing: which of the decodeReceipt checks held and
+// what kind of signature items came back. It never prints a body, an id, the
+// reference or any Data (only the length of each item), so it is safe in a log
+// line. Added after the first real sandbox answer was refused with no way to
+// see why (2026-12-10).
+func EvidenceShape(body []byte, ref string) string {
+	var rr ReceiptResponse
+	if len(body) > maxBodyBytes {
+		return "json=false too_large=true"
+	}
+	if err := json.Unmarshal(body, &rr); err != nil {
+		return "json=false"
+	}
+	var b strings.Builder
+	b.WriteString("json=true ")
+	if rr.FtState == nil {
+		b.WriteString("state=absent country_ok=false")
+	} else {
+		fmt.Fprintf(&b, "state=0x%016x country_ok=%t", *rr.FtState, *rr.FtState>>48 == expectCountry)
+	}
+	fmt.Fprintf(&b, " item_id=%t ref_match=%t sigs=%d", rr.FtQueueItemID != "" && len(rr.FtQueueItemID) <= maxShortBytes, rr.CbReceiptReference == ref, len(rr.FtSignatures))
+	for i, s := range rr.FtSignatures {
+		if i >= 32 {
+			b.WriteString(" ...")
+			break
+		}
+		fmt.Fprintf(&b, " [type=0x%x fmt=0x%x len=%d]", s.FtSignatureType, s.FtSignatureFormat, len(s.Data))
+	}
+	return b.String()
 }
