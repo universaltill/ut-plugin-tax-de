@@ -188,7 +188,7 @@ func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
 }
 
 // providerStatus is the answer of fiscal.provider.status.ask (contract
-// fiscal-sign-ask.md 1.18.0). It never carries the credential.
+// fiscal-sign-ask.md 1.19.0). It never carries the credential.
 type providerStatus struct {
 	Status       string   `json:"status"`
 	Step         string   `json:"step,omitempty"`
@@ -198,7 +198,7 @@ type providerStatus struct {
 	FailedMode   bool     `json:"failed_mode"`
 	// QueueState is the last known cloud queue state for the fiscal-provider
 	// page: "out_of_service", "initial_operation_sent" or "ready"; omitted
-	// when never observed. Locale keys: tax_de.ft_queue_state.<state>.
+	// when never observed. Core shows it on its connect page.
 	QueueState string `json:"queue_state,omitempty"`
 }
 
