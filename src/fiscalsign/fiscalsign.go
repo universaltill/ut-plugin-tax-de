@@ -91,6 +91,21 @@ type VoucherIssue struct {
 	RateBP  int    `json:"rate_bp"`
 }
 
+// Line is one article line (contract 1.20.0, ut-docs#8926). Amount is after
+// the line's own discount and, like VATLine.Net, holds the gross in an
+// inclusive sale. RateBP is the rate the customer was charged.
+type Line struct {
+	Number    string      `json:"number"`
+	Barcode   string      `json:"barcode"`
+	Name      string      `json:"name"`
+	Quantity  json.Number `json:"quantity"`
+	UnitPrice int64       `json:"unit_price"`
+	Discount  int64       `json:"discount"`
+	Amount    int64       `json:"amount"`
+	Tax       int64       `json:"tax"`
+	RateBP    int         `json:"rate_bp"`
+}
+
 // Request is the `fiscal.sign.ask` payload (contract v1.1.0+, currently
 // tracking v1.16.0). Money is in integer minor units throughout.
 type Request struct {
@@ -122,6 +137,8 @@ type Request struct {
 	// VoucherIssues (contract 1.14.0, ut-docs#4232) is absent from an
 	// older core, which never put a voucher in Total either.
 	VoucherIssues []VoucherIssue `json:"voucher_issues"`
+	// Lines (contract 1.20.0) is absent from an older core.
+	Lines []Line `json:"lines"`
 }
 
 // IsReturn reports whether this request is for a refund/return, treating

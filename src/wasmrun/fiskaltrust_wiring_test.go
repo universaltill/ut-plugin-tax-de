@@ -150,6 +150,34 @@ func TestWP3_FiskaltrustSignApprovedAndSecretNeverLeaks(t *testing.T) {
 	}
 }
 
+// ut-docs#8926: the article lines of the core reach the provider, and lines
+// that do not add up never stop the signature.
+func TestWP3_FiskaltrustSignSendsTheArticleLines(t *testing.T) {
+	wasm := buildWasm(t)
+	ask := func(amount string) string {
+		return `{"type":"fiscal.sign.ask","payload":{"sale_id":"sale-lines","currency":"EUR","total":960,"tax_inclusive":true,
+			"tendered_at":"2026-08-19T10:31:02Z","payments":[{"method":"cash","amount":960}],
+			"vat_breakdown":[{"rate_bp":1900,"net":960,"tax":153}],
+			"lines":[{"number":"CAP-1","barcode":"","name":"Cappuccino","quantity":2,"unit_price":480,"discount":0,"amount":` + amount + `,"tax":153,"rate_bp":1900}]}}`
+	}
+	for amount, want := range map[string]string{"960": "Cappuccino", "970": "Sale VAT 19%"} {
+		stub := ftstub.New(ftBox, ftToken)
+		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ask(amount))
+		if decodeAnswer(t, out)["status"] != "approved" {
+			t.Fatalf("%s: %q, logs %v", amount, out, h.logs)
+		}
+		var body struct {
+			Items []struct{ Description string } `json:"cbChargeItems"`
+		}
+		if err := json.Unmarshal(stub.Requests()[0].Body, &body); err != nil || len(body.Items) != 1 || body.Items[0].Description != want {
+			t.Errorf("line amount %s: items %+v (%v), want %q", amount, body.Items, err, want)
+		}
+		if strings.Contains(strings.Join(h.logs, " "), "Cappuccino") {
+			t.Error("an article name is in the log")
+		}
+	}
+}
+
 func TestWP3_FiskaltrustSignFailuresAnswerUnreachable(t *testing.T) {
 	wasm := buildWasm(t)
 	cases := map[string]func(*stubHost){

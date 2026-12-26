@@ -99,6 +99,9 @@ type Sale struct {
 	SaleID, SaleType string
 	VAT              []fiscalsign.VATAmount
 	Payments         []fiscalsign.PaymentAmount
+	// Items are the positions behind VAT, for a provider that takes them.
+	// Empty: the provider sends the sums.
+	Items []fiscalsign.Item
 	// Moment is when the sale happened (UTC). REQUIRED by a provider that signs
 	// a request body containing it (fiskaltrust): the zero value is refused
 	// (unreachable, nothing sent), because a clock fallback would make a retry a

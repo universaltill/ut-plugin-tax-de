@@ -159,12 +159,16 @@ func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
 		fmt.Print(string(fiscalsign.CannotSign().JSON()))
 		os.Exit(0)
 	}
+	items, ok := fiscalsign.ReceiptItems(req, receipt)
+	if !ok && len(req.Lines) > 0 {
+		logf("tax-de: fiscal.sign.ask: sale %s: the article lines do not add up to the receipt; sending the sums per VAT rate", req.SaleID)
+	}
 	saleType := "sale"
 	if req.IsReturn() {
 		saleType = "return"
 	}
 	ev, res := newFiskaltrust(rec, &ftDoer{}).Finish(tseprovider.Sale{
-		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments,
+		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments, Items: items,
 		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID,
 	})
 	switch res.Kind {

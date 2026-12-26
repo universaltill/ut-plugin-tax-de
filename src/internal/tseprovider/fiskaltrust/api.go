@@ -72,6 +72,8 @@ type ChargeItem struct {
 	Amount           json.Number `json:"Amount"` // gross, total for the line
 	VATRate          json.Number `json:"VATRate"`
 	FtChargeItemCase uint64      `json:"ftChargeItemCase"` // schema `ChargeItemCase`
+	ProductNumber    string      `json:"ProductNumber,omitempty"`
+	ProductBarcode   string      `json:"ProductBarcode,omitempty"`
 }
 
 // PayItem is schema `PayItemResponse` (the type /sign's cbPayItems uses). The
