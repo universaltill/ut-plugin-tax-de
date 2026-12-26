@@ -3,15 +3,9 @@ package fiskaltrust
 import (
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"time"
 
 	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider"
-)
-
-var (
-	uuidRE  = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	tokenRE = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`) // printable ASCII, no space/control, bounded
 )
 
 // Logger receives reason-code lines only (never a body, header or token).
@@ -115,7 +109,7 @@ func (p *Provider) precheck() (base, posSystem string, bad tseprovider.Result, f
 		return "", "", tseprovider.Fail(tseprovider.KindUnreachable, "ft_no_credential"), true
 	}
 	// Header values are validated here so injection never depends on the Doer.
-	if !uuidRE.MatchString(p.cfg.CashBoxID) || !uuidRE.MatchString(posSystem) || !tokenRE.MatchString(p.cfg.AccessToken.Reveal()) {
+	if !isUUID(p.cfg.CashBoxID) || !isUUID(posSystem) || !isToken(p.cfg.AccessToken.Reveal()) {
 		return "", "", tseprovider.Fail(tseprovider.KindUnreachable, "ft_bad_credential"), true
 	}
 	return base, posSystem, tseprovider.Result{}, false

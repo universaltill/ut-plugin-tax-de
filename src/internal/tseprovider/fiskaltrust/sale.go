@@ -3,14 +3,10 @@ package fiskaltrust
 import (
 	"encoding/json"
 	"errors"
-	"regexp"
 	"time"
 
 	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider"
 )
-
-// decimalRE is the JSON number grammar json.Number accepts (no leading zeros).
-var decimalRE = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 
 var errUnmapped = errors.New("unmapped sale")
 
@@ -64,7 +60,7 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 	}
 	for _, v := range sale.VAT {
 		r, ok := vatRate[v.VATRate]
-		if !ok || !decimalRE.MatchString(v.Amount) {
+		if !ok || !isDecimal(v.Amount) {
 			return ReceiptRequest{}, errUnmapped
 		}
 		req.CbChargeItems = append(req.CbChargeItems, ChargeItem{
@@ -76,7 +72,7 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		})
 	}
 	for i, pay := range sale.Payments {
-		if !decimalRE.MatchString(pay.Amount) {
+		if !isDecimal(pay.Amount) {
 			return ReceiptRequest{}, errUnmapped
 		}
 		item := PayItem{FtPayItemID: payItemID(opID, i), Description: "Non-cash", Amount: json.Number(pay.Amount), FtPayItemCase: payItemCaseNonCash}
