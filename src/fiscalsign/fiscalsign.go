@@ -139,6 +139,15 @@ type Request struct {
 	VoucherIssues []VoucherIssue `json:"voucher_issues"`
 	// Lines (contract 1.20.0) is absent from an older core.
 	Lines []Line `json:"lines"`
+	// OriginalSale (contract 1.21.0) is set on a return that belongs to a sale.
+	OriginalSale *OriginalSale `json:"original_sale"`
+}
+
+// OriginalSale is the sale a return gives back.
+type OriginalSale struct {
+	SaleID string `json:"sale_id"`
+	Signed bool   `json:"signed"`
+	Full   bool   `json:"full"`
 }
 
 // IsReturn reports whether this request is for a refund/return, treating

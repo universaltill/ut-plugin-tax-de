@@ -164,16 +164,6 @@ func TestFinish_OnePerVATBucketAndReducedRate(t *testing.T) {
 // Returns are not signed until the sandbox run proves the refund shape (the
 // swagger's own refund examples use Quantity -1, negative amounts, the
 // direction flag on pay items and cbPreviousReceiptReference).
-func TestFinish_ReturnIsUnmappedAndSendsNothing(t *testing.T) {
-	r := newRig()
-	s := sale()
-	s.SaleType = "return"
-	ev, res := r.p.Finish(s)
-	if res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_unmapped_sale" || ev != (tseprovider.Evidence{}) || len(r.stub.Requests()) != 0 {
-		t.Fatalf("%+v %+v reqs=%d", ev, res, len(r.stub.Requests()))
-	}
-}
-
 func TestFinish_UnmappedVATOrAmountIsUnreachableAndSendsNothing(t *testing.T) {
 	for name, mut := range map[string]func(*tseprovider.Sale){
 		"vat":    func(s *tseprovider.Sale) { s.VAT = []fiscalsign.VATAmount{{VATRate: "WEIRD", Amount: "1.00"}} },

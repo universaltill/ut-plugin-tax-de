@@ -17,12 +17,15 @@ type Logger interface {
 // memory for the life of the Provider (the wiring builds one per dispatch),
 // is only ever put in the x-cashbox-accesstoken header, and is in no output.
 type Config struct {
-	Environment string // EnvSandbox; EnvProduction is NotSupported until a production PosSystemId exists
-	CashBoxID   string
-	AccessToken Secret // build with NewSecret
-	PosSystemID string // optional override; default per environment
-	Logger      Logger // optional
-	Store       Store  // optional; in-memory when nil
+	// AllowProductionReturns opens returns in production. Off until a sandbox
+	// run has proven their format: a wrong signature cannot be taken back.
+	AllowProductionReturns bool
+	Environment            string // EnvSandbox; EnvProduction is NotSupported until a production PosSystemId exists
+	CashBoxID              string
+	AccessToken            Secret // build with NewSecret
+	PosSystemID            string // optional override; default per environment
+	Logger                 Logger // optional
+	Store                  Store  // optional; in-memory when nil
 	// AllowProductionInit is the explicit owner-confirmation switch for ever
 	// sending an initial-operation receipt to a production queue. Default
 	// false. Production is still NotSupported in precheck (no production

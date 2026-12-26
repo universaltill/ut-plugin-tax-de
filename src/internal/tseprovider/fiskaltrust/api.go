@@ -56,11 +56,13 @@ type EchoMessage struct {
 
 // ReceiptRequest is schema `ReceiptRequest` (subset: only the fields we set).
 type ReceiptRequest struct {
-	FtReceiptCase      uint64       `json:"ftReceiptCase"`
-	CbReceiptReference string       `json:"cbReceiptReference"`
-	CbReceiptMoment    string       `json:"cbReceiptMoment"` // UTC, RFC3339
-	CbChargeItems      []ChargeItem `json:"cbChargeItems"`   // never null: [] for a zero receipt
-	CbPayItems         []PayItem    `json:"cbPayItems"`      // never null
+	FtReceiptCase      uint64 `json:"ftReceiptCase"`
+	CbReceiptReference string `json:"cbReceiptReference"`
+	// CbPreviousReceiptReference is the receipt a return gives back.
+	CbPreviousReceiptReference string       `json:"cbPreviousReceiptReference,omitempty"`
+	CbReceiptMoment            string       `json:"cbReceiptMoment"` // UTC, RFC3339
+	CbChargeItems              []ChargeItem `json:"cbChargeItems"`   // never null: [] for a zero receipt
+	CbPayItems                 []PayItem    `json:"cbPayItems"`      // never null
 }
 
 // ChargeItem is schema `ChargeItem` (subset). Quantity/Amount/VATRate are

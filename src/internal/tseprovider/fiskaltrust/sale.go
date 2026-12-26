@@ -109,13 +109,8 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		// same body, and a guessed moment would not be.
 		return ReceiptRequest{}, errUnmapped
 	}
-	// RETURNS ARE NOT MAPPED YET. [U] The pinned swagger's refund examples
-	// (SignRequestReceipt_Sale_Refund_2 / _4) show Quantity -1 and negative
-	// Amounts, the 0x0002_0000 direction flag on the PAY items too, a
-	// full-refund receipt-case flag 0x0100_0000 and cbPreviousReceiptReference.
-	// Signing a refund as a positive sale is irreversible, so until the sandbox
-	// run proves the shape a return is unreachable (declared unsigned), nothing sent.
-	if sale.SaleType == "return" {
+	isReturn := sale.SaleType == "return"
+	if isReturn && !p.mayReturn() {
 		return ReceiptRequest{}, errUnmapped
 	}
 	if len(sale.VAT) == 0 && len(sale.Payments) == 0 {
@@ -162,5 +157,49 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		}
 		req.CbPayItems = append(req.CbPayItems, item)
 	}
+	if isReturn {
+		asReturn(&req, sale.Original)
+	}
 	return req, nil
+}
+
+// Refund flags of the published examples (SignRequestReceipt_Sale_Refund_2 and
+// _4). [U] The examples are not German; the sandbox run decides.
+const (
+	refundItemFlag    = uint64(0x0002_0000)
+	refundReceiptFlag = uint64(0x0100_0000) // the whole receipt comes back
+)
+
+// mayReturn: a return goes out in the sandbox only, until its format is proven.
+func (p *Provider) mayReturn() bool {
+	return p.cfg.Environment == EnvSandbox || (p.cfg.Environment == EnvProduction && p.cfg.AllowProductionReturns)
+}
+
+// asReturn turns the receipt of a sale into that of a return: every quantity
+// and amount negated and flagged. It names the original only when that one is
+// signed: fiskaltrust does not know an unsigned one.
+func asReturn(req *ReceiptRequest, original *fiscalsign.OriginalSale) {
+	for i := range req.CbChargeItems {
+		c := &req.CbChargeItems[i]
+		c.Quantity, c.Amount = negated(c.Quantity), negated(c.Amount)
+		c.FtChargeItemCase |= refundItemFlag
+	}
+	for i := range req.CbPayItems {
+		c := &req.CbPayItems[i]
+		c.Amount = negated(c.Amount)
+		c.FtPayItemCase |= refundItemFlag
+	}
+	if original != nil && original.Signed && original.SaleID != "" {
+		req.CbPreviousReceiptReference = original.SaleID
+		if original.Full {
+			req.FtReceiptCase |= refundReceiptFlag
+		}
+	}
+}
+
+func negated(n json.Number) json.Number {
+	if s, ok := strings.CutPrefix(string(n), "-"); ok {
+		return json.Number(s)
+	}
+	return "-" + n
 }
