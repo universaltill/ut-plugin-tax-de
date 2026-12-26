@@ -553,7 +553,7 @@ func TestWP3_LeakDetectorProbe(t *testing.T) {
 // says only whether it is recorded.
 func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 	const closed = `{"type":"fiscal.record.ask","payload":{"record_id":"z-1","kind":"day_close","at":"2026-12-03T21:00:00Z"}}`
-	const cash = `{"type":"fiscal.record.ask","payload":{"record_id":"m-1","kind":"cash_movement","at":"2026-12-03T12:00:00Z","amount_minor":-5000}}`
+	const cash = `{"type":"fiscal.record.ask","payload":{"record_id":"m-1","kind":"cash_movement","movement":"skim","at":"2026-12-03T12:00:00Z","amount_minor":-5000}}`
 	wasm := buildWasm(t)
 	for ev, want := range map[string]uint64{closed: 0x4445_2000_0000_2011, cash: 0x4445_2000_0000_0002} {
 		stub := ftstub.New(ftBox, ftToken)

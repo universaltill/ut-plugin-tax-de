@@ -13,6 +13,7 @@ import (
 type Record struct {
 	ID          string // the till's own id; the same id is the same receipt
 	Kind        string
+	Movement    string // of a cash movement: what moved the cash
 	At          time.Time
 	AmountMinor int64 // cash movement: positive into the drawer, negative out of it
 }
@@ -20,13 +21,19 @@ type Record struct {
 const (
 	RecordDayClose = "day_close"
 	RecordCash     = "cash_movement"
+
+	// MovementSkim is cash taken to the safe or the bank: DSFinV-K 3.0.1 type
+	// Geldtransit. It is the only movement sent. A payout for goods
+	// (Auszahlung) and a deposit refund (PfandRueckzahlung, with VAT) are other
+	// types, and an adjustment does not say what it is. They are answered as not
+	// recorded, never as a transfer.
+	MovementSkim = "skim"
 )
 
 // Receipt cases and the pay item of the other side of a cash movement. The
 // cash movement is published (swagger-v21 examples DrawerMoneyManagement_3 and
-// _4); the closing case is from fiskaltrust's German guide. [U] The till does
-// not say who got the cash, so every movement is a transfer with the vault. The
-// sandbox run decides.
+// _4); the closing case is from fiskaltrust's German guide. [U] for
+// Germany until the sandbox run.
 const (
 	ReceiptCaseCashTransfer = receiptCaseCountryDE | 0x0002
 	ReceiptCaseDailyClosing = receiptCaseCountryDE | 0x2011
@@ -53,7 +60,7 @@ func (p *Provider) Record(rec Record) tseprovider.Result {
 	switch {
 	case rec.Kind == RecordDayClose:
 		req.FtReceiptCase = ReceiptCaseDailyClosing
-	case rec.Kind == RecordCash && rec.AmountMinor != 0:
+	case rec.Kind == RecordCash && rec.Movement == MovementSkim && rec.AmountMinor != 0:
 		req.FtReceiptCase = ReceiptCaseCashTransfer
 		req.CbPayItems = []PayItem{
 			{FtPayItemID: payItemID(opID, 0), Description: "Vault", Amount: json.Number(fiscalsign.MinorToDecimalString(-rec.AmountMinor)), FtPayItemCase: payItemCaseVault},

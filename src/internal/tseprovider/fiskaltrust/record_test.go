@@ -37,7 +37,7 @@ func TestRecord_DayClose(t *testing.T) {
 func TestRecord_CashMovement(t *testing.T) {
 	for amount, want := range map[int64]float64{5000: 50, -1250: -12.5} {
 		r := newRig()
-		if res := r.p.Record(fiskaltrust.Record{ID: "m-1", Kind: fiskaltrust.RecordCash, At: closedAt, AmountMinor: amount}); res.Kind != tseprovider.KindOK {
+		if res := r.p.Record(fiskaltrust.Record{ID: "m-1", Kind: fiskaltrust.RecordCash, Movement: "skim", At: closedAt, AmountMinor: amount}); res.Kind != tseprovider.KindOK {
 			t.Fatalf("%+v", res)
 		}
 		m := decodeSign(t, r.stub.Requests()[0])
@@ -59,7 +59,13 @@ func TestRecord_Refusals(t *testing.T) {
 		"no id":           {Kind: fiskaltrust.RecordDayClose, At: closedAt},
 		"no time":         {ID: "z", Kind: fiskaltrust.RecordDayClose},
 		"unknown kind":    {ID: "z", Kind: "x", At: closedAt},
-		"cash of nothing": {ID: "z", Kind: fiskaltrust.RecordCash, At: closedAt},
+		"cash of nothing": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "skim", At: closedAt},
+		// A wrong signed record cannot be corrected. Only cash to the safe is a
+		// transfer; a payout and a deposit refund are other types (DSFinV-K 3.0.1).
+		"payout":         {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "payout", At: closedAt, AmountMinor: -500},
+		"adjustment":     {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "adjustment", At: closedAt, AmountMinor: 500},
+		"deposit refund": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "deposit_refund", At: closedAt, AmountMinor: -25},
+		"not said":       {ID: "z", Kind: fiskaltrust.RecordCash, At: closedAt, AmountMinor: -500},
 	} {
 		r := newRig()
 		if res := r.p.Record(rec); res.Kind == tseprovider.KindOK || len(r.stub.Requests()) != 0 {

@@ -156,3 +156,20 @@ func TestReceiptItems_CoverTheWholeReceipt(t *testing.T) {
 		t.Error("a request without lines has no items")
 	}
 }
+
+// An article given away was handed over too: it stays on the receipt, at 0.
+func TestBuildItems_FreeArticleIsListed(t *testing.T) {
+	inclusive := true
+	var req Request
+	if err := json.Unmarshal([]byte(`{"lines":[
+		{"name":"Coffee","quantity":1,"unit_price":350,"amount":350,"rate_bp":1900},
+		{"name":"Cookie","quantity":1,"unit_price":0,"amount":0,"rate_bp":700}],
+		"vat_breakdown":[{"rate_bp":1900,"net":350,"tax":56}],"total":350}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	req.TaxInclusive = &inclusive
+	items, ok := BuildItems(req)
+	if !ok || len(items) != 2 || items[1].Name != "Cookie" || items[1].Amount != 0 {
+		t.Errorf("ok %v, items %+v", ok, items)
+	}
+}

@@ -105,7 +105,7 @@ func BuildItems(req Request) (items []Item, ok bool) {
 	inclusive := *req.TaxInclusive
 	have := map[int]int64{}
 	add := func(i Item) {
-		if i.Amount != 0 {
+		if i.Amount != 0 || i.Kind == ItemArticle { // an article given away was handed over too
 			items = append(items, i)
 			have[i.RateBP] += i.Amount
 		}
