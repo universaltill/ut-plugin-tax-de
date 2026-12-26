@@ -110,6 +110,9 @@ func signOperationID(saleID string) string { return uuidV5("sign|" + saleID) }
 // zeroOperationID is the key of one recovery receipt, per caller reference.
 func zeroOperationID(ref string) string { return uuidV5("zero|" + ref) }
 
+// recordOperationID is the key of one closed day or cash movement.
+func recordOperationID(kind, id string) string { return uuidV5("record|" + kind + "|" + id) }
+
 // echoOperationID is unique per health check: a replayed echo would return a
 // cached answer and prove nothing.
 func echoOperationID(nowUnixNano int64) string {

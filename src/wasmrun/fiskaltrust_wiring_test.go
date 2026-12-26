@@ -548,3 +548,39 @@ func TestWP3_LeakDetectorProbe(t *testing.T) {
 		t.Fatal("detector misses a token in logs")
 	}
 }
+
+// ut-docs#8927: core hands over a closed day and a cash movement; the answer
+// says only whether it is recorded.
+func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
+	const closed = `{"type":"fiscal.record.ask","payload":{"record_id":"z-1","kind":"day_close","at":"2026-12-03T21:00:00Z"}}`
+	const cash = `{"type":"fiscal.record.ask","payload":{"record_id":"m-1","kind":"cash_movement","at":"2026-12-03T12:00:00Z","amount_minor":-5000}}`
+	wasm := buildWasm(t)
+	for ev, want := range map[string]uint64{closed: 0x4445_2000_0000_2011, cash: 0x4445_2000_0000_0002} {
+		stub := ftstub.New(ftBox, ftToken)
+		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ev)
+		if got := decodeAnswer(t, out); got["status"] != "recorded" {
+			t.Fatalf("answer %q, logs %v", out, h.logs)
+		}
+		var body struct {
+			Case uint64 `json:"ftReceiptCase"`
+		}
+		if reqs := stub.Requests(); len(reqs) != 1 || json.Unmarshal(reqs[0].Body, &body) != nil || body.Case != want {
+			t.Errorf("requests %+v", reqs)
+		}
+		if strings.Contains(out+logsAndStorage(h), ftToken) {
+			t.Error("token leaked")
+		}
+	}
+	h := ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox"))
+	h.respond = func(httpCall) (int, string, bool) { return 503, ``, true }
+	if out, _ := run(t, wasm, h, closed); decodeAnswer(t, out)["status"] != "unreachable" {
+		t.Errorf("an outage answered %q", out)
+	}
+	h = ftHost(ftstub.New(ftBox, ftToken), ftRecord("production"))
+	if out, h := run(t, wasm, h, closed); decodeAnswer(t, out)["status"] != "unreachable" || len(h.calls) != 0 {
+		t.Errorf("production answered %q with %d calls", out, len(h.calls))
+	}
+	if out, h := run(t, wasm, configuredHost(scriptedFiskaly(t)), closed); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
+		t.Errorf("no fiskaltrust account: %q", out)
+	}
+}

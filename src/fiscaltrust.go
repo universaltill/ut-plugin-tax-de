@@ -287,3 +287,33 @@ func handleProviderStatusAsk(raw []byte) {
 	}
 	printStatus(out)
 }
+
+// handleRecordAsk answers fiscal.record.ask (contract fiscal-sign-ask.md
+// 1.22.0): a closed day or a cash movement. "recorded" only when fiskaltrust
+// took it; "not-supported" when this shop does not sign with fiskaltrust.
+func handleRecordAsk(raw []byte) {
+	var env struct {
+		Payload struct {
+			ID     string    `json:"record_id"`
+			Kind   string    `json:"kind"`
+			At     time.Time `json:"at"`
+			Amount int64     `json:"amount_minor"`
+		} `json:"payload"`
+	}
+	answer := func(status string) {
+		fmt.Print(string(mustJSON(map[string]string{"status": status})))
+		os.Exit(0)
+	}
+	rec, code := readCloudCredential()
+	if code < 0 || rec.Provider != providerFiskaltrust {
+		answer("not-supported")
+	}
+	if json.Unmarshal(raw, &env) != nil {
+		answer("unreachable")
+	}
+	res := newFiskaltrust(rec, &ftDoer{}).Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, At: env.Payload.At, AmountMinor: env.Payload.Amount})
+	if res.Kind != tseprovider.KindOK {
+		answer("unreachable")
+	}
+	answer("recorded")
+}
