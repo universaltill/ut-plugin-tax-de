@@ -11,19 +11,29 @@ const FailedModeKey = "ft.failed_mode_since"
 
 // InitSentKey(CashBoxID) is the NON-secret key set once the
 // initial-operation receipt reached fiskaltrust for that CashBox (so it is
-// never sent twice). QueueStateKey holds the last known queue state
-// (QueueOutOfService, QueueInitialOperationSent, QueueReady); non-secret.
+// never sent twice).
 const (
 	InitSentKeyPrefix = "ft.init_sent."
 	// InitMomentKeyPrefix keeps the first attempt's cbReceiptMoment so a
 	// replay under the same operation id sends the identical body.
 	InitMomentKeyPrefix = "ft.init_moment."
-	QueueStateKey       = "ft.queue_state"
 
 	QueueOutOfService         = "out_of_service"
 	QueueInitialOperationSent = "initial_operation_sent"
 	QueueReady                = "ready"
 )
+
+// QueueStateKey is the non-secret key of one account's last known queue state,
+// in one environment (ut-docs#8956). Older releases kept one value for all
+// accounts under "ft.queue_state"; it names none, so it is not read.
+func QueueStateKey(environment, cashBoxID string) string {
+	return "ft.queue_state." + environment + "." + cashBoxID
+}
+
+// QueueReasonKey is the reason code beside an out-of-service state.
+func QueueReasonKey(environment, cashBoxID string) string {
+	return "ft.queue_reason." + environment + "." + cashBoxID
+}
 
 // initCaseHex is the receipt case in the keys and the operation id, so a
 // corrected case value gets a fresh id and a fresh "sent" mark.

@@ -138,9 +138,9 @@ func (p *Provider) noteSign(o Outcome) {
 	p.credRejected = o.CredentialRejected
 	switch {
 	case o.QueueStopped:
-		p.setQueueState(QueueOutOfService)
+		p.setQueueState(QueueOutOfService, o.Result.Reason)
 	case o.Result.Kind == tseprovider.KindOK:
-		p.setQueueState(QueueReady)
+		p.setQueueState(QueueReady, "")
 	}
 	if o.FailedMode {
 		if _, set := p.store.Get(FailedModeKey); !set {
@@ -252,11 +252,10 @@ func (p *Provider) sendInit(base, pos string) Outcome {
 	if o.Reached {
 		p.store.Set(InitSentKey(p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
 	}
-	switch {
-	case o.Result.Kind == tseprovider.KindOK:
-		p.setQueueState(QueueInitialOperationSent)
-	case o.QueueStopped:
-		p.setQueueState(QueueOutOfService)
+	if o.Result.Kind == tseprovider.KindOK {
+		p.setQueueState(QueueInitialOperationSent, "")
+	} else { // never silent: the queue is not started (ut-docs#8606)
+		p.setQueueState(QueueOutOfService, o.Result.Reason)
 	}
 	if o.CredentialRejected {
 		p.credRejected = true
@@ -310,18 +309,34 @@ func (p *Provider) Register() tseprovider.Result {
 	return p.sendInit(base, pos).Result
 }
 
-// setQueueState records the last known queue state (non-secret), writing only
-// on change so the plugin storage is not hit on every sale.
-func (p *Provider) setQueueState(state string) {
-	if cur, _ := p.store.Get(QueueStateKey); cur != state {
-		p.store.Set(QueueStateKey, state)
+// setQueueState records the last known queue state and its reason code (both
+// non-secret), writing only on change so the plugin storage is not hit on
+// every sale.
+func (p *Provider) setQueueState(state, reason string) {
+	if p.QueueReason() != reason {
+		if key := QueueReasonKey(p.cfg.Environment, p.cfg.CashBoxID); reason == "" {
+			p.store.Delete(key)
+		} else {
+			p.store.Set(key, reason)
+		}
 	}
+	if p.QueueState() != state {
+		p.store.Set(p.queueStateKey(), state)
+	}
+}
+
+func (p *Provider) queueStateKey() string { return QueueStateKey(p.cfg.Environment, p.cfg.CashBoxID) }
+
+// QueueReason is the reason code of an out-of-service state, "" when none.
+func (p *Provider) QueueReason() string {
+	s, _ := p.store.Get(QueueReasonKey(p.cfg.Environment, p.cfg.CashBoxID))
+	return s
 }
 
 // QueueState is the last known queue state: QueueOutOfService,
 // QueueInitialOperationSent, QueueReady, or "" when never observed.
 func (p *Provider) QueueState() string {
-	s, _ := p.store.Get(QueueStateKey)
+	s, _ := p.store.Get(p.queueStateKey())
 	return s
 }
 

@@ -280,7 +280,7 @@ func TestWP3_StatusTestOutOfServiceNotHealed(t *testing.T) {
 	stub.SetInitDoesNotHeal(true)
 	out, _ := run(t, wasm, ftHost(stub, ftRecord("sandbox")), statusTest)
 	got := decodeAnswer(t, out)
-	if got["status"] != "ok" || got["queue_state"] != "out_of_service" {
+	if got["status"] != "ok" || got["queue_state"] != "out_of_service" || got["queue_reason"] != "ft_queue_stopped" {
 		t.Errorf("answer %q", out)
 	}
 	if n := len(stub.Requests()); n != 2 {

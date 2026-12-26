@@ -200,6 +200,8 @@ type providerStatus struct {
 	// page: "out_of_service", "initial_operation_sent" or "ready"; omitted
 	// when never observed. Core shows it on its connect page.
 	QueueState string `json:"queue_state,omitempty"`
+	// QueueReason is why it is out of service: a neutral reason code.
+	QueueReason string `json:"queue_reason,omitempty"`
 }
 
 // statusStep maps an adapter reason code to a contract step code.
@@ -275,7 +277,7 @@ func handleProviderStatusAsk(raw []byte) {
 		}
 	}
 	_, failedMode := ftStore{}.Get(fiskaltrust.FailedModeKey)
-	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode, QueueState: p.QueueState()}
+	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode, QueueState: p.QueueState(), QueueReason: p.QueueReason()}
 	if res.Kind != tseprovider.KindOK {
 		out.Status, out.Step = "failed", statusStep(res.Reason, d)
 	}
