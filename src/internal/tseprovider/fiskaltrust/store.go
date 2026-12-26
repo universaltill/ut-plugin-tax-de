@@ -40,13 +40,23 @@ func QueueReasonKey(environment, cashBoxID string) string {
 func initCaseHex() string { return fmt.Sprintf("%x", ReceiptCaseInitialOperation) }
 
 // InitSentKey is the non-secret store key marking the start receipt as
-// processed for one CashBox id and receipt case.
-func InitSentKey(cashBoxID string) string {
-	return InitSentKeyPrefix + initCaseHex() + "." + cashBoxID
+// processed for one environment, CashBox id and receipt case.
+func InitSentKey(environment, cashBoxID string) string {
+	return InitSentKeyPrefix + initScope(environment) + initCaseHex() + "." + cashBoxID
 }
 
-func initMomentKey(cashBoxID string) string {
-	return InitMomentKeyPrefix + initCaseHex() + "." + cashBoxID
+func initMomentKey(environment, cashBoxID string) string {
+	return InitMomentKeyPrefix + initScope(environment) + initCaseHex() + "." + cashBoxID
+}
+
+// initScope keeps the environments apart. The sandbox keeps the key without a
+// scope: production was never open before 0.16.6, so every note a till already
+// holds is from the sandbox, and losing it would send a second start receipt.
+func initScope(environment string) string {
+	if environment == EnvSandbox {
+		return ""
+	}
+	return environment + "."
 }
 
 // Store is the non-secret key/value store the wiring maps to the plugin's

@@ -214,7 +214,7 @@ func (p *Provider) mayInit() bool {
 	default:
 		return false
 	}
-	_, sent := p.store.Get(InitSentKey(p.cfg.CashBoxID))
+	_, sent := p.store.Get(InitSentKey(p.cfg.Environment, p.cfg.CashBoxID))
 	return !sent
 }
 
@@ -230,10 +230,10 @@ func (p *Provider) sendInit(base, pos string) Outcome {
 	ref := "init-" + shortID(p.cfg.CashBoxID)
 	// The moment is fixed at the first attempt and reused, so a replay under
 	// the same operation id sends a byte-identical body (else 409).
-	moment, ok := p.store.Get(initMomentKey(p.cfg.CashBoxID))
+	moment, ok := p.store.Get(initMomentKey(p.cfg.Environment, p.cfg.CashBoxID))
 	if !ok {
 		moment = p.cfg.Now().UTC().Format(time.RFC3339)
-		p.store.Set(initMomentKey(p.cfg.CashBoxID), moment)
+		p.store.Set(initMomentKey(p.cfg.Environment, p.cfg.CashBoxID), moment)
 	}
 	body, merr := json.Marshal(ReceiptRequest{
 		FtReceiptCase:      ReceiptCaseInitialOperation,
@@ -250,7 +250,7 @@ func (p *Provider) sendInit(base, pos string) Outcome {
 	resp, derr := p.call(base, pos, PathSign, initOperationID(p.cfg.CashBoxID, moment), body)
 	o := MapInit(resp.Status, resp.Body, derr, ref)
 	if o.Reached {
-		p.store.Set(InitSentKey(p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
+		p.store.Set(InitSentKey(p.cfg.Environment, p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
 	}
 	if o.Result.Kind == tseprovider.KindOK {
 		p.setQueueState(QueueInitialOperationSent, "")
@@ -301,7 +301,7 @@ func (p *Provider) Register() tseprovider.Result {
 		return tseprovider.OK() // a sale was signed: the queue is already running
 	}
 	if !p.mayInit() {
-		if _, sent := p.store.Get(InitSentKey(p.cfg.CashBoxID)); sent {
+		if _, sent := p.store.Get(InitSentKey(p.cfg.Environment, p.cfg.CashBoxID)); sent {
 			return tseprovider.OK()
 		}
 		return tseprovider.NotSupported()

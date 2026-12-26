@@ -232,7 +232,7 @@ func TestWP3_StatusTestOK(t *testing.T) {
 	if got["queue_state"] != "initial_operation_sent" {
 		t.Errorf("queue_state = %v", got["queue_state"])
 	}
-	if _, ok := h.storage[fiskaltrust.InitSentKey(ftBox)]; !ok {
+	if _, ok := h.storage[fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, ftBox)]; !ok {
 		t.Errorf("init_sent not stored: %v", h.storage)
 	}
 	// a second Test sends only the echo
@@ -443,8 +443,10 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	// the field, so the marketplace signature fails there: it refuses this
 	// release and keeps the version it has. ut-cloud refuses the upload when
 	// the field is used below this minimum.
-	if m.MinPOS != "0.37.1" {
-		t.Errorf("min_pos_version = %s, want 0.37.1 (the first core release that knows provider_permissions)", m.MinPOS)
+	// Since 0.16.6 the minimum is higher: 0.47.0, the till release that
+	// charges the takeaway rate of a tax code (coordinator, 2026-12-26).
+	if m.MinPOS != "0.47.0" {
+		t.Errorf("min_pos_version = %s, want 0.47.0", m.MinPOS)
 	}
 	hasHook, hasPerm := false, false
 	for _, h := range m.Hooks {

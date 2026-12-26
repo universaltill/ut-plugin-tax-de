@@ -16,7 +16,7 @@ import (
 
 const wantInitCase = uint64(0x4445_2000_0000_4001)
 
-func initKey() string { return fiskaltrust.InitSentKey(testBox) }
+func initKey() string { return fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox) }
 
 func stateKey() string { return fiskaltrust.QueueStateKey(fiskaltrust.EnvSandbox, testBox) }
 
@@ -346,10 +346,10 @@ func TestInit_OnlyHTTP409CountsAsProcessed(t *testing.T) {
 func TestInit_OperationIDAndKeyCarryTheCase(t *testing.T) {
 	r := newRig()
 	r.p.Register()
-	if !strings.Contains(fiskaltrust.InitSentKey(testBox), "4445200000004001") || !strings.HasSuffix(fiskaltrust.InitSentKey(testBox), testBox) {
-		t.Errorf("key %q", fiskaltrust.InitSentKey(testBox))
+	if !strings.Contains(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), "4445200000004001") || !strings.HasSuffix(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), testBox) {
+		t.Errorf("key %q", fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox))
 	}
-	if !strings.HasPrefix(fiskaltrust.InitSentKey(testBox), fiskaltrust.InitSentKeyPrefix) {
+	if !strings.HasPrefix(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), fiskaltrust.InitSentKeyPrefix) {
 		t.Error("prefix")
 	}
 	if len(r.stub.Requests()) != 1 {
@@ -457,5 +457,17 @@ func TestRegister_FailureLeavesStateAndReason(t *testing.T) {
 				t.Errorf("after success: state %q reason %q", s, why)
 			}
 		})
+	}
+}
+
+// The note "start receipt sent" of the sandbox never counts for production,
+// and the notes tills already hold (all from the sandbox) stay valid.
+func TestInitSentKey_PerEnvironment(t *testing.T) {
+	const old = "ft.init_sent.4445200000004001." + testBox
+	if got := fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox); got != old {
+		t.Errorf("sandbox key %q, want the one already stored, %q", got, old)
+	}
+	if got := fiskaltrust.InitSentKey(fiskaltrust.EnvProduction, testBox); got == old || !strings.HasSuffix(got, testBox) {
+		t.Errorf("production key %q", got)
 	}
 }

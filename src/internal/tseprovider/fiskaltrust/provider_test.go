@@ -347,7 +347,7 @@ func TestFinish_FailureMappingTable(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig()
 			// a mapping table, not the init flow: the init was "already sent"
-			r.st.Set(fiskaltrust.InitSentKey(testBox), "x")
+			r.st.Set(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), "x")
 			r.stub.Next(c.reply)
 			ev, res := r.p.Finish(sale())
 			if res.Kind != c.wantKind || res.Reason != c.wantReason {
