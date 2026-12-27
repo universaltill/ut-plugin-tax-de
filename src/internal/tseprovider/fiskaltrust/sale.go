@@ -296,24 +296,30 @@ func (p *Provider) mayReturn() bool {
 // negated and flagged, and the quantity of what comes back. It names the original only when that one is
 // signed: fiskaltrust does not know an unsigned one.
 func asReturn(req *ReceiptRequest, original *fiscalsign.OriginalSale) {
-	for i := range req.CbChargeItems {
-		c := &req.CbChargeItems[i]
-		c.Amount = negated(c.Amount)
-		if strings.HasPrefix(string(c.Amount), "-") {
-			c.Quantity = negated(c.Quantity) // the export gives the amount the sign of the quantity
-		}
-		c.FtChargeItemCase |= refundItemFlag
-	}
-	for i := range req.CbPayItems {
-		c := &req.CbPayItems[i]
-		c.Amount = negated(c.Amount)
-		c.FtPayItemCase |= refundItemFlag
-	}
+	negate(req, refundItemFlag)
 	if original != nil && original.Signed && original.SaleID != "" {
 		req.CbPreviousReceiptReference = original.SaleID
 		if original.Full {
 			req.FtReceiptCase |= refundReceiptFlag
 		}
+	}
+}
+
+// negate turns every amount around and adds flag to every item. The export gives
+// an amount the sign of its quantity, so the quantity follows the amount.
+func negate(req *ReceiptRequest, flag uint64) {
+	for i := range req.CbChargeItems {
+		c := &req.CbChargeItems[i]
+		c.Amount = negated(c.Amount)
+		if strings.HasPrefix(string(c.Amount), "-") != strings.HasPrefix(string(c.Quantity), "-") {
+			c.Quantity = negated(c.Quantity)
+		}
+		c.FtChargeItemCase |= flag
+	}
+	for i := range req.CbPayItems {
+		c := &req.CbPayItems[i]
+		c.Amount = negated(c.Amount)
+		c.FtPayItemCase |= flag
 	}
 }
 

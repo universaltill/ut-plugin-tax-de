@@ -591,6 +591,50 @@ func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 	}
 }
 
+// Contract 1.29.0: a sale of an outage, and the cancellation of a sale that was
+// signed but not stored. Nothing of it goes to production yet (ADR-0056 and
+// ADR-0044, amendments of 2026-12-27).
+func TestFiskaltrustRecordAsk_EarlierSale(t *testing.T) {
+	const signed = `{"sale_id":"s-1","sale_type":"sale","currency":"EUR","total":120,"tendered_at":"2026-12-03T12:00:00Z","payments":[{"method":"cash","amount":120,"tip_amount":0}],"vat_breakdown":[{"rate_bp":1900,"net":120,"tax":19}],"tax_inclusive":true}`
+	ask := func(kind string) string {
+		return `{"type":"fiscal.record.ask","payload":{"record_id":"s-1","kind":"` + kind + `","at":"2026-12-03T12:05:00Z","sale":` + signed + `}}`
+	}
+	wasm := buildWasm(t)
+	stub := ftstub.New(ftBox, ftToken)
+	for _, c := range []struct {
+		event, want string
+		receipt     uint64
+	}{
+		{ask("late_sale"), "recorded", 0x4445_2000_0001_0001},
+		{ask("late_sale"), "recorded", 0x4445_2000_0001_0001},
+		{`{"type":"fiscal.sign.ask","payload":` + signed + `}`, "unreachable", 0x4445_2000_0000_0001}, // the id is taken
+		{ask("sale_cancel"), "recorded", 0x4445_2000_0004_0001},
+	} {
+		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), c.event)
+		if got := decodeAnswer(t, out); got["status"] != c.want {
+			t.Errorf("%s: %q, logs %v", c.event[:60], out, h.logs)
+		}
+		var body struct {
+			Case uint64 `json:"ftReceiptCase"`
+		}
+		reqs := stub.Requests()
+		if len(reqs) == 0 || json.Unmarshal(reqs[len(reqs)-1].Body, &body) != nil || body.Case != c.receipt {
+			t.Errorf("case %x, want %x", body.Case, c.receipt)
+		}
+	}
+	stub = ftstub.New(ftBox, ftToken)
+	run(t, wasm, ftHost(stub, ftRecord("sandbox")), `{"type":"fiscal.sign.ask","payload":`+signed+`}`)
+	if out, _ := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ask("late_sale")); decodeAnswer(t, out)["status"] != "already-known" {
+		t.Errorf("a sale that did arrive: %q", out)
+	}
+	for _, kind := range []string{"late_sale", "sale_cancel"} {
+		out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord("production")), ask(kind))
+		if decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
+			t.Errorf("%s in production: %q, %d calls", kind, out, len(h.calls))
+		}
+	}
+}
+
 // Op start (contract 1.23.0): one start receipt for a queue that never ran,
 // none for one that runs, none without a production PosSystemId.
 func TestStatusAsk_Start(t *testing.T) {

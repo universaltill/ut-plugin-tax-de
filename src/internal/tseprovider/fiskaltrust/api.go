@@ -13,8 +13,9 @@
 //   - bodies (ours and theirs) are never logged; Reasons are short codes;
 //   - a sale is signed under ONE operation id (UUIDv5 of the sale id), so a
 //     retry replays the original result and never makes a second signature;
-//   - the late-signing flag (receipt-case bit 0x0001_0000, written 0x2000_0001_0000 with
-//     the version nibble) is never sent (ADR-0056);
+//   - nothing is signed late (ADR-0056). The "failed receipt" flag (receipt-case
+//     bit 0x0001_0000) records a sale without a signature; only LateSale sends it,
+//     and only to the sandbox until the ADR's amendment is accepted;
 //   - nothing is fabricated: a 200/201 without parseable DE evidence is
 //     unreachable, never ok.
 //

@@ -47,3 +47,22 @@ func TestBuildSale_ReturnOfADiscountedArticle(t *testing.T) {
 		}
 	}
 }
+
+// A line that was negative in the sale (a correction) comes back the other way
+// round, and its quantity keeps the sign of its amount.
+func TestBuildSale_ReturnOfANegativeLine(t *testing.T) {
+	p := &Provider{cfg: Config{Environment: EnvSandbox}}
+	req, err := p.buildSale(tseprovider.Sale{SaleID: "r", SaleType: "return", Moment: time.Now(),
+		VAT:      []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "2.00"}},
+		Payments: []fiscalsign.PaymentAmount{{PaymentType: "CASH", Amount: "2.00"}},
+		Items: []fiscalsign.Item{{Kind: fiscalsign.ItemArticle, Name: "Tea", Quantity: "1", Amount: 350, VATRate: "NORMAL"},
+			{Kind: fiscalsign.ItemArticle, Name: "Correction", Quantity: "-1", Amount: -150, VATRate: "NORMAL"}}}, "op")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][2]string{{"-1", "-3.50"}, {"1", "1.50"}} {
+		if c := req.CbChargeItems[i]; string(c.Quantity) != want[0] || string(c.Amount) != want[1] {
+			t.Errorf("item %d: %s x %s", i, c.Quantity, c.Amount)
+		}
+	}
+}

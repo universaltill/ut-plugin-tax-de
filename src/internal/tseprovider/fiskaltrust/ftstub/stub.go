@@ -57,6 +57,7 @@ type Stub struct {
 	seen       map[string]cached
 	nextTx     int64
 	failedMode bool
+	lateMode   bool // after a failed receipt: every answer has state 0x8 until a zero receipt (sandbox, 2026-12-27)
 	outOfSvc   bool // queue never started: every sign answers 0x01 until an initial-operation receipt
 	noHeal     bool // the initial-operation receipt does not start the queue
 	NullEchoes int  // /echo calls whose Message was null (a client bug)
@@ -165,7 +166,7 @@ func (s *Stub) sign(body []byte) fiskaltrust.Response {
 	// A queue that never ran, or was stopped, answers a zero receipt with the same
 	// state too; unverified against the real service.
 	if rr.FtReceiptCase == fiskaltrust.ReceiptCaseZero && !s.outOfSvc {
-		s.failedMode = false
+		s.failedMode, s.lateMode = false, false
 		return resp(201, WithRef(Receipt(0x4445_2000_0000_0000, nil), rr.CbReceiptReference))
 	}
 	if rr.FtReceiptCase == fiskaltrust.ReceiptCaseInitialOperation {
@@ -183,9 +184,17 @@ func (s *Stub) sign(body []byte) fiskaltrust.Response {
 	if s.failedMode {
 		return resp(201, WithRef(DEResponse(0x4445_2000_0000_0002), rr.CbReceiptReference))
 	}
+	if rr.FtReceiptCase&0x1_0000 != 0 {
+		s.lateMode = true
+		return resp(201, WithRef(receipt(0x4445_2000_0000_0008, nil), rr.CbReceiptReference))
+	}
+	state := uint64(0x4445_2000_0000_0000)
+	if s.lateMode {
+		state |= 0x8
+	}
 	tx := s.nextTx
 	s.nextTx++
-	return resp(201, WithRef(receipt(0x4445_2000_0000_0000, deSignatures(tx)), rr.CbReceiptReference))
+	return resp(201, WithRef(receipt(state, deSignatures(tx)), rr.CbReceiptReference))
 }
 
 // outOfServiceResponse is the observed shape of a never-started sandbox

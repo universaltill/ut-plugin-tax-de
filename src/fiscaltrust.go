@@ -150,28 +150,37 @@ func newFiskaltrust(rec cloudCredential, d *ftDoer) *fiskaltrust.Provider {
 	}, d)
 }
 
-// handleFiskaltrustSign answers fiscal.sign.ask for a shop whose active
-// provider is fiskaltrust. The receipt is built (and refused if unbalanced)
-// exactly as on the fiskaly path; failures are unreachable, never fabricated.
-func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
+// fiskaltrustSale is req as the provider takes it.
+func fiskaltrustSale(req fiscalsign.Request) (tseprovider.Sale, error) {
 	receipt, err := fiscalsign.BuildReceipt(req, fiscalsign.Options{BusinessTip: businessTipTreatment()})
 	if err != nil {
-		logf("tax-de: fiscal.sign.ask: REFUSING to sign sale %s (receipt does not reconcile). Answering cannot-sign.", req.SaleID)
-		fmt.Print(string(fiscalsign.CannotSign().JSON()))
-		os.Exit(0)
+		return tseprovider.Sale{}, err
 	}
 	items, ok := fiscalsign.ReceiptItems(req, receipt)
 	if !ok && len(req.Lines) > 0 {
-		logf("tax-de: fiscal.sign.ask: sale %s: the article lines do not add up to the receipt; sending the sums per VAT rate", req.SaleID)
+		logf("tax-de: sale %s: the article lines do not add up to the receipt; sending the sums per VAT rate", req.SaleID)
 	}
 	saleType := "sale"
 	if req.IsReturn() {
 		saleType = "return"
 	}
-	ev, res := newFiskaltrust(rec, &ftDoer{}).Finish(tseprovider.Sale{
+	return tseprovider.Sale{
 		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments, VoucherPaid: receipt.VoucherPaid, NotTaxable: receipt.NotTaxable, Items: items, Original: req.OriginalSale, CashierNo: req.CashierNo,
 		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID,
-	})
+	}, nil
+}
+
+// handleFiskaltrustSign answers fiscal.sign.ask for a shop whose active
+// provider is fiskaltrust. The receipt is built (and refused if unbalanced)
+// exactly as on the fiskaly path; failures are unreachable, never fabricated.
+func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
+	sale, err := fiskaltrustSale(req)
+	if err != nil {
+		logf("tax-de: fiscal.sign.ask: REFUSING to sign sale %s (receipt does not reconcile). Answering cannot-sign.", req.SaleID)
+		fmt.Print(string(fiscalsign.CannotSign().JSON()))
+		os.Exit(0)
+	}
+	ev, res := newFiskaltrust(rec, &ftDoer{}).Finish(sale)
 	switch res.Kind {
 	case tseprovider.KindOK:
 		fmt.Print(string(fiscalsign.Approved(fiscalsign.TSEEvidence{
@@ -313,6 +322,9 @@ func handleRecordAsk(raw []byte) {
 			At     time.Time `json:"at"`
 			Amount int64     `json:"amount_minor"`
 			RateBP int       `json:"tax_rate_bp"`
+			// Sale is the fiscal.sign.ask of a sale made earlier, for
+			// late_sale and sale_cancel (contract 1.29.0).
+			Sale *fiscalsign.Request `json:"sale"`
 		} `json:"payload"`
 	}
 	var kept []fiskaltrust.KeptReceipt
@@ -332,6 +344,30 @@ func handleRecordAsk(raw []byte) {
 		answer("unreachable")
 	}
 	p := newFiskaltrust(rec, &ftDoer{})
+	if k := env.Payload.Kind; k == "late_sale" || k == "sale_cancel" {
+		if env.Payload.Sale == nil {
+			answer("not-supported")
+		}
+		sale, err := fiskaltrustSale(*env.Payload.Sale)
+		if err != nil {
+			answer("not-supported")
+		}
+		var res tseprovider.Result
+		if k == "late_sale" {
+			res = p.LateSale(sale)
+		} else {
+			res = p.CancelSale(sale, env.Payload.At)
+		}
+		switch {
+		case res.Kind == tseprovider.KindOK:
+			answer("recorded")
+		case res.Kind == tseprovider.KindNotSupported:
+			answer("not-supported")
+		case res.Reason == fiskaltrust.ReasonAlreadyKnown:
+			answer("already-known")
+		}
+		answer("unreachable")
+	}
 	res := p.Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP})
 	if res.Kind != tseprovider.KindOK {
 		answer("unreachable")

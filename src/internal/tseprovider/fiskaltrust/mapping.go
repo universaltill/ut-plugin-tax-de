@@ -57,8 +57,10 @@ func mapHTTP(status int, body []byte, transportErr error, allowContent bool) (o 
 			return Outcome{Result: tseprovider.Fail(tseprovider.KindCannotSign, "ft_rejected_content")}, true
 		}
 		return unreachable("ft_bad_request", "config"), true
-	case status == 409 || status == 422:
+	case status == 409:
 		return unreachable("ft_operation_conflict", ""), true
+	case status == 422:
+		return unreachable("ft_http_other", ""), true
 	case status >= 500 && status <= 599:
 		return unreachable("ft_http_5xx", ""), true
 	}
@@ -127,6 +129,11 @@ func MapSign(status int, body []byte, transportErr error, ref string) Outcome {
 	if !ok {
 		return unreachable("ft_evidence_missing", "")
 	}
+	if lateModeOnly(*rr.FtState) {
+		if ev, ok := parseEvidence(rr.FtSignatures); ok { // signed all the same
+			return Outcome{Result: tseprovider.OK(), Evidence: ev, Reached: true, FailedMode: true}
+		}
+	}
 	if reason, warning := ClassifyState(*rr.FtState); reason != "" {
 		o := unreachable(reason, warning)
 		o.FailedMode = reason == "ft_failed_mode"
@@ -139,6 +146,21 @@ func MapSign(status int, body []byte, transportErr error, ref string) Outcome {
 		return unreachable("ft_evidence_missing", "")
 	}
 	return Outcome{Result: tseprovider.OK(), Evidence: ev, Reached: true}
+}
+
+// lateModeOnly: the queue works, and waits for the zero receipt that ends the
+// mode a failed receipt started.
+func lateModeOnly(state uint64) bool { return state&ftStateGlobalMask == 0x08 }
+
+// MapRecorded maps the answer to a receipt whose signature the till does not
+// need. A failed receipt starts the late mode, and every receipt until its end
+// has that state, so it counts as recorded.
+func MapRecorded(status int, body []byte, transportErr error, ref string) Outcome {
+	o := MapZero(status, body, transportErr, ref)
+	if rr, ok := decodeReceipt(body, ref); ok && o.Reached && lateModeOnly(*rr.FtState) {
+		return Outcome{Result: tseprovider.OK(), Reached: true, FailedMode: true}
+	}
+	return o
 }
 
 // MapZero maps the answer to a zero (recovery) receipt: same HTTP and state
