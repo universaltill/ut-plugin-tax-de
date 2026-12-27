@@ -554,8 +554,9 @@ func TestWP3_LeakDetectorProbe(t *testing.T) {
 func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 	const closed = `{"type":"fiscal.record.ask","payload":{"record_id":"z-1","kind":"day_close","at":"2026-12-03T21:00:00Z"}}`
 	const cash = `{"type":"fiscal.record.ask","payload":{"record_id":"m-1","kind":"cash_movement","movement":"skim","at":"2026-12-03T12:00:00Z","amount_minor":-5000}}`
+	const deposit = `{"type":"fiscal.record.ask","payload":{"record_id":"m-2","kind":"cash_movement","movement":"deposit_refund","at":"2026-12-03T12:00:00Z","amount_minor":-25,"tax_rate_bp":700}}`
 	wasm := buildWasm(t)
-	for ev, want := range map[string]uint64{closed: 0x4445_2000_0000_2011, cash: 0x4445_2000_0000_0002} {
+	for ev, want := range map[string]uint64{closed: 0x4445_2000_0000_2011, cash: 0x4445_2000_0000_0002, deposit: 0x4445_2000_0000_0001} {
 		stub := ftstub.New(ftBox, ftToken)
 		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ev)
 		if got := decodeAnswer(t, out); got["status"] != "recorded" {

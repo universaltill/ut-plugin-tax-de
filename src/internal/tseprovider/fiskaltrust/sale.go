@@ -14,17 +14,16 @@ var errUnmapped = errors.New("unmapped sale")
 
 // vatRate maps the fiscalsign VAT bucket name to the percentage sent as
 // VATRate [swagger ChargeItem.VATRate: "rate in percentage"] and the tax
-// nibble of ftChargeItemCase. [U] DE nibble values (swagger documents the
-// structure only): 1 reduced 7%, 2 special 10.7%, 3 normal 19%, 4 special
-// 5.5%, 7 zero rate. Verify all in the sandbox run.
+// nibble of ftChargeItemCase, from fiskaltrust's German table "Type of Service:
+// ftChargeItemCase" (docs.fiskaltrust.eu, read 2026-12-26).
 var vatRate = map[string]struct {
 	pct    json.Number
 	nibble uint64
 }{
 	"NORMAL":         {"19", 0x3},
 	"REDUCED_1":      {"7", 0x1},
-	"SPECIAL_RATE_1": {"10.7", 0x2},
-	"SPECIAL_RATE_2": {"5.5", 0x4},
+	"SPECIAL_RATE_1": {"10.7", 0x4},
+	"SPECIAL_RATE_2": {"5.5", 0x5},
 	"NULL":           {"0", 0x7},
 }
 

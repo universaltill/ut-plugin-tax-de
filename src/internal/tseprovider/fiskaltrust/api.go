@@ -166,6 +166,9 @@ const (
 	ReceiptCaseInitialOperation = receiptCaseCountryDE | 0x4001
 	chargeItemCaseBase          = receiptCaseCountryDE
 	payItemCaseCash             = receiptCaseCountryDE | 0x0001 // swagger example: Cash = 0x2000_0000_0001
-	payItemCaseNonCash          = receiptCaseCountryDE | 0x0002 // [U]
-	LateSigningFlag             = uint64(0x0001_0000)           // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
+	// "Other bank transfer": the German table exports it as "Unbar". 0x2
+	// ("Non-cash") would be a stored-value card there. The till does not say
+	// which kind of card it was, and DSFinV-K 3.0.1 allows "Unbar" for that.
+	payItemCaseNonCash = receiptCaseCountryDE | 0x000B
+	LateSigningFlag    = uint64(0x0001_0000) // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
 )

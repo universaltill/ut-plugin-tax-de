@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/universaltill/ut-plugin-tax-de/src/fiscalsign"
 	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider"
 	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider/fiskaltrust"
 )
@@ -32,24 +33,43 @@ func TestRecord_DayClose(t *testing.T) {
 	}
 }
 
-// The shape of the published examples DrawerMoneyManagement_3 and _4: cash on
-// one side, the vault on the other, together nothing.
+// The published German table "Cash Drawer Movements (Kassenlade)": one charge
+// item that names the purpose and the cash, both with the same amount.
 func TestRecord_CashMovement(t *testing.T) {
-	for amount, want := range map[int64]float64{5000: 50, -1250: -12.5} {
+	for _, c := range []struct {
+		move    string
+		amount  int64
+		want    float64
+		receipt uint64
+		item    uint64
+		vat     float64
+	}{
+		{"skim", -1250, -12.5, 0x4445_2000_0000_0002, 0x4445_2091_0000_00A8, 0},          // Geldtransit
+		{"payout", -5000, -50, 0x4445_2000_0000_0002, 0x4445_2000_0000_00A8, 0},          // Auszahlung
+		{"deposit_refund", -25, -0.25, 0x4445_2000_0000_0001, 0x4445_2000_0012_0003, 19}, // PfandRueckzahlung
+	} {
 		r := newRig()
-		if res := r.p.Record(fiskaltrust.Record{ID: "m-1", Kind: fiskaltrust.RecordCash, Movement: "skim", At: closedAt, AmountMinor: amount}); res.Kind != tseprovider.KindOK {
-			t.Fatalf("%+v", res)
+		if res := r.p.Record(fiskaltrust.Record{ID: "m-1", Kind: fiskaltrust.RecordCash, Movement: c.move, At: closedAt, AmountMinor: c.amount, RateBP: 1900}); res.Kind != tseprovider.KindOK {
+			t.Fatalf("%s: %+v", c.move, res)
 		}
 		m := decodeSign(t, r.stub.Requests()[0])
-		pays := m["cbPayItems"].([]any)
-		if u64(t, m["ftReceiptCase"]) != 0x4445_2000_0000_0002 || len(m["cbChargeItems"].([]any)) != 0 || len(pays) != 2 {
-			t.Fatalf("%v", m)
+		items, pays := m["cbChargeItems"].([]any), m["cbPayItems"].([]any)
+		if u64(t, m["ftReceiptCase"]) != c.receipt || len(items) != 1 || len(pays) != 1 {
+			t.Fatalf("%s: %v", c.move, m)
 		}
-		vault, cash := pays[0].(map[string]any), pays[1].(map[string]any)
-		if f64(t, vault["Amount"]) != -want || u64(t, vault["ftPayItemCase"]) != 0x4445_2000_0000_000C ||
-			f64(t, cash["Amount"]) != want || u64(t, cash["ftPayItemCase"]) != 0x4445_2000_0000_0001 {
-			t.Errorf("%v", pays)
+		item, cash := items[0].(map[string]any), pays[0].(map[string]any)
+		if f64(t, item["Amount"]) != c.want || u64(t, item["ftChargeItemCase"]) != c.item || f64(t, item["VATRate"]) != c.vat || item["Description"] == "" ||
+			f64(t, cash["Amount"]) != c.want || u64(t, cash["ftPayItemCase"]) != 0x4445_2000_0000_0001 {
+			t.Errorf("%s: %v %v", c.move, item, cash)
 		}
+	}
+}
+
+// fiskaltrust says that it does not process returnable items yet, so a deposit
+// refund goes to the sandbox only.
+func TestRecord_DepositRefundStaysOutOfProduction(t *testing.T) {
+	if fiskaltrust.MaySendDepositRefund(fiskaltrust.EnvProduction) || !fiskaltrust.MaySendDepositRefund(fiskaltrust.EnvSandbox) {
+		t.Error("a deposit refund belongs in the sandbox only")
 	}
 }
 
@@ -60,12 +80,13 @@ func TestRecord_Refusals(t *testing.T) {
 		"no time":         {ID: "z", Kind: fiskaltrust.RecordDayClose},
 		"unknown kind":    {ID: "z", Kind: "x", At: closedAt},
 		"cash of nothing": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "skim", At: closedAt},
-		// A wrong signed record cannot be corrected. Only cash to the safe is a
-		// transfer; a payout and a deposit refund are other types (DSFinV-K 3.0.1).
-		"payout":         {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "payout", At: closedAt, AmountMinor: -500},
-		"adjustment":     {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "adjustment", At: closedAt, AmountMinor: 500},
-		"deposit refund": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "deposit_refund", At: closedAt, AmountMinor: -25},
-		"not said":       {ID: "z", Kind: fiskaltrust.RecordCash, At: closedAt, AmountMinor: -500},
+		// A wrong signed record cannot be corrected.
+		"adjustment":        {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "adjustment", At: closedAt, AmountMinor: 500},
+		"payout into till":  {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "payout", At: closedAt, AmountMinor: 500},
+		"deposit into till": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "deposit_refund", At: closedAt, AmountMinor: 25, RateBP: 1900},
+		"deposit odd rate":  {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "deposit_refund", At: closedAt, AmountMinor: -25, RateBP: 800},
+		"deposit no rate":   {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "deposit_refund", At: closedAt, AmountMinor: -25},
+		"not said":          {ID: "z", Kind: fiskaltrust.RecordCash, At: closedAt, AmountMinor: -500},
 	} {
 		r := newRig()
 		if res := r.p.Record(rec); res.Kind == tseprovider.KindOK || len(r.stub.Requests()) != 0 {
@@ -79,5 +100,25 @@ func TestRecord_Refusals(t *testing.T) {
 	}
 	if _, set := r.st.Get(fiskaltrust.FailedModeKey); !set {
 		t.Error("failed mode is not noted")
+	}
+}
+
+// The digits of fiskaltrust's German tables (ftChargeItemCase, ftPayItemCase,
+// read 2026-12-26). "Non-cash" 0x2 is a stored-value card in the export; 0xB is
+// "Unbar", which DSFinV-K allows when the till does not know the kind of card.
+func TestSale_GermanVATDigitsAndPayment(t *testing.T) {
+	for bucket, want := range map[string]uint64{"NORMAL": 3, "REDUCED_1": 1, "SPECIAL_RATE_1": 4, "SPECIAL_RATE_2": 5, "NULL": 7} {
+		r := newRig()
+		sale := sale()
+		sale.VAT = []fiscalsign.VATAmount{{VATRate: bucket, Amount: "3.50"}}
+		sale.Payments = []fiscalsign.PaymentAmount{{PaymentType: "NON_CASH", Amount: "3.50"}}
+		r.p.Finish(sale)
+		m := decodeSign(t, r.stub.Requests()[0])
+		if got := u64(t, m["cbChargeItems"].([]any)[0].(map[string]any)["ftChargeItemCase"]) & 0xF; got != want {
+			t.Errorf("%s: digit %d, want %d", bucket, got, want)
+		}
+		if got := u64(t, m["cbPayItems"].([]any)[0].(map[string]any)["ftPayItemCase"]); got != 0x4445_2000_0000_000B {
+			t.Errorf("card payment: %#x", got)
+		}
 	}
 }

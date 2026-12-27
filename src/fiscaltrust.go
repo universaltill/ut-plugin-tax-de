@@ -299,6 +299,7 @@ func handleRecordAsk(raw []byte) {
 			Move   string    `json:"movement"`
 			At     time.Time `json:"at"`
 			Amount int64     `json:"amount_minor"`
+			RateBP int       `json:"tax_rate_bp"`
 		} `json:"payload"`
 	}
 	answer := func(status string) {
@@ -312,7 +313,7 @@ func handleRecordAsk(raw []byte) {
 	if json.Unmarshal(raw, &env) != nil {
 		answer("unreachable")
 	}
-	res := newFiskaltrust(rec, &ftDoer{}).Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount})
+	res := newFiskaltrust(rec, &ftDoer{}).Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP})
 	if res.Kind != tseprovider.KindOK {
 		answer("unreachable")
 	}
