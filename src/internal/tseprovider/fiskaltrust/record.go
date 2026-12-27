@@ -91,25 +91,7 @@ func (p *Provider) Record(rec Record) tseprovider.Result {
 		return bad
 	}
 	opID := recordOperationID(rec.Kind, rec.ID)
-	req := ReceiptRequest{
-		CbReceiptReference: rec.ID,
-		CbReceiptMoment:    rec.At.UTC().Format(time.RFC3339),
-		CbChargeItems:      []ChargeItem{},
-		CbPayItems:         []PayItem{},
-	}
-	ok := rec.ID != "" && !rec.At.IsZero()
-	switch {
-	case rec.Kind == RecordDayClose:
-		req.FtReceiptCase = ReceiptCaseDailyClosing
-	case rec.Kind == RecordCash:
-		c, item, known := p.cashMovement(rec)
-		ok = ok && known
-		req.FtReceiptCase = c
-		req.CbChargeItems = []ChargeItem{item}
-		req.CbPayItems = []PayItem{{FtPayItemID: payItemID(opID, 0), Description: "Cash", Amount: item.Amount, FtPayItemCase: payItemCaseCash}}
-	default:
-		ok = false
-	}
+	req, ok := p.recordRequest(rec, opID)
 	body, err := json.Marshal(req)
 	if !ok || err != nil {
 		r := tseprovider.Fail(tseprovider.KindUnreachable, "ft_unmapped_record")
@@ -122,4 +104,28 @@ func (p *Provider) Record(rec Record) tseprovider.Result {
 	p.keep(rec.Kind, rec.ID, resp.Body, o)
 	p.logf("record", o.Result)
 	return o.Result
+}
+
+// recordRequest is the receipt for rec; ok is false when it cannot be one.
+func (p *Provider) recordRequest(rec Record, opID string) (req ReceiptRequest, ok bool) {
+	req = ReceiptRequest{
+		CbReceiptReference: rec.ID,
+		CbReceiptMoment:    rec.At.UTC().Format(time.RFC3339),
+		CbChargeItems:      []ChargeItem{},
+		CbPayItems:         []PayItem{},
+	}
+	ok = rec.ID != "" && !rec.At.IsZero()
+	switch {
+	case rec.Kind == RecordDayClose:
+		req.FtReceiptCase = ReceiptCaseDailyClosing
+	case rec.Kind == RecordCash:
+		c, item, known := p.cashMovement(rec)
+		ok = ok && known
+		req.FtReceiptCase = c
+		req.CbChargeItems = []ChargeItem{item}
+		req.CbPayItems = []PayItem{{FtPayItemID: payItemID(opID, 0), Description: "Cash", Amount: item.Amount, FtPayItemCase: payItemCaseCash}}
+	default:
+		ok = false
+	}
+	return req, ok
 }

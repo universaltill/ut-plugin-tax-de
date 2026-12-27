@@ -131,6 +131,12 @@ func zeroOperationID(ref string) string { return uuidV5("zero|" + ref) }
 // recordOperationID is the key of one closed day or cash movement.
 func recordOperationID(kind, id string) string { return uuidV5("record|" + kind + "|" + id) }
 
+// askOperationID is unique per ask: under an old one fiskaltrust repeats its
+// old answer, also an old "not there" (sandbox, 2026-12-27).
+func askOperationID(id string, nowUnixNano int64) string {
+	return uuidV5("ask|" + id + "|" + strconv.FormatInt(nowUnixNano, 10))
+}
+
 // echoOperationID is unique per health check: a replayed echo would return a
 // cached answer and prove nothing.
 func echoOperationID(nowUnixNano int64) string {

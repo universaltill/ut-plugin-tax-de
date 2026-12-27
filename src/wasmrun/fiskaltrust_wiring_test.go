@@ -669,6 +669,36 @@ func TestFiskaltrustExportAsk(t *testing.T) {
 	}
 }
 
+// Contract 1.30.0: the till asks for the answer to a cash movement it sent
+// before. Nothing goes to production before ADR-0056 amendment 2 is accepted.
+func TestFiskaltrustRecordAsk_CashMovementAgain(t *testing.T) {
+	const ev = `{"type":"fiscal.record.ask","payload":{"record_id":"m-1","kind":"cash_movement_ask","movement":"skim","at":"2026-12-03T12:00:00Z","amount_minor":-5000}}`
+	wasm := buildWasm(t)
+	for reply, want := range map[string]string{
+		"": "recorded",
+		`{"title":"Error","status":400,"detail":"\" Empty response from Middleware.\""}`: "not-found",
+		`{"title":"Error","status":400,"detail":"other"}`:                                "unreachable",
+	} {
+		stub := ftstub.New(ftBox, ftToken)
+		if reply != "" {
+			stub.Next(ftstub.Reply{Status: 400, Body: []byte(reply)})
+		}
+		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ev)
+		if decodeAnswer(t, out)["status"] != want {
+			t.Errorf("%s: %q, logs %v", reply, out, h.logs)
+		}
+		var body struct {
+			Case uint64 `json:"ftReceiptCase"`
+		}
+		if reqs := stub.Requests(); len(reqs) != 1 || json.Unmarshal(reqs[0].Body, &body) != nil || body.Case != 0x4445_2000_8000_0002 {
+			t.Errorf("requests %+v", reqs)
+		}
+	}
+	if out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord("production")), ev); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
+		t.Errorf("production: %q, %d calls", out, len(h.calls))
+	}
+}
+
 // Contract 1.29.0: a sale of an outage, and the cancellation of a sale that was
 // signed but not stored. Nothing of it goes to production yet (ADR-0056 and
 // ADR-0044, amendments of 2026-12-27).

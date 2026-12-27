@@ -388,7 +388,22 @@ func handleRecordAsk(raw []byte) {
 		}
 		answer("unreachable")
 	}
-	res := p.Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP})
+	record := fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP}
+	if record.Kind == "cash_movement_ask" { // contract 1.30.0
+		record.Kind = fiskaltrust.RecordCash
+		found, res := p.AskRecord(record)
+		switch {
+		case res.Kind == tseprovider.KindNotSupported:
+			answer("not-supported")
+		case res.Kind != tseprovider.KindOK:
+			answer("unreachable")
+		case !found:
+			answer("not-found")
+		}
+		kept = p.Kept()
+		answer("recorded")
+	}
+	res := p.Record(record)
 	if res.Kind != tseprovider.KindOK {
 		answer("unreachable")
 	}
