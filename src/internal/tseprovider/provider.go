@@ -99,6 +99,9 @@ type Sale struct {
 	SaleID, SaleType string
 	VAT              []fiscalsign.VATAmount
 	Payments         []fiscalsign.PaymentAmount
+	// VoucherPaid and NotTaxable are parts of Payments and VAT, see
+	// fiscalsign.Receipt.
+	VoucherPaid, NotTaxable int64
 	// Items are the positions behind VAT, for a provider that takes them.
 	// Empty: the provider sends the sums.
 	Items []fiscalsign.Item

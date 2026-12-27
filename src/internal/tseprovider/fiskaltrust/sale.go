@@ -3,6 +3,7 @@ package fiskaltrust
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,12 +29,9 @@ var vatRate = map[string]struct {
 }
 
 // itemKind is the text and the case bits of a receipt item, added to the tax
-// nibble. The bits are those of the examples in the published PosSystem API
-// description (swagger-v21.yaml, read 2026-12-26): discount as a negative item
-// with 0x4_0000, taxed tip 0x3V, untaxed tip 0x38, taxed voucher 0x4V, gift
-// voucher 0x48. [U] None of them has a German example; the sandbox run decides.
-// An article keeps "unknown kind of service": the till does not know whether it
-// is goods or a service.
+// nibble. All codes are compared with fiskaltrust's German tables in
+// codes_internal_test.go. An article keeps "unknown type of service": the till
+// does not know whether it is goods or a service.
 var itemKind = map[fiscalsign.ItemKind]struct {
 	text string
 	bits uint64
@@ -47,8 +45,9 @@ var itemKind = map[fiscalsign.ItemKind]struct {
 }
 
 const (
-	notTaxableNibble = 0x8  // tips to staff and gift vouchers in the examples
-	maxText          = 1023 // schema ChargeItem: Description, ProductNumber, ProductBarcode
+	notTaxableNibble = 0x8                 // tips to staff and gift vouchers
+	takeawayFlag     = uint64(0x0020_0000) // "not in-house consumption"
+	maxText          = 1023                // schema ChargeItem: Description, ProductNumber, ProductBarcode
 )
 
 // chargeItems maps the positions of the sale. ok is false when there are none,
@@ -66,13 +65,17 @@ func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 		if i.VATRate == "NULL" && (i.Kind == fiscalsign.ItemTip || i.Kind == fiscalsign.ItemGiftVoucher) {
 			nibble = notTaxableNibble
 		}
+		var flags uint64
+		if i.Takeaway {
+			flags = takeawayFlag
+		}
 		have[i.VATRate] += i.Amount
 		out = append(out, ChargeItem{
 			Quantity:         json.Number(i.Quantity),
 			Description:      cut(text),
 			Amount:           json.Number(fiscalsign.MinorToDecimalString(i.Amount)),
 			VATRate:          r.pct,
-			FtChargeItemCase: chargeItemCaseBase | kind.bits | nibble,
+			FtChargeItemCase: chargeItemCaseBase | flags | kind.bits | nibble,
 			ProductNumber:    cut(i.Number),
 			ProductBarcode:   cut(i.Barcode),
 		})
@@ -89,6 +92,22 @@ func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 		}
 	}
 	return out, len(out) > 0
+}
+
+// split takes part (minor units) out of amount. "" stands for nothing left on
+// that side; ok is false when part is not within amount.
+func split(amount string, part int64) (rest, taken string, ok bool) {
+	whole, err := strconv.ParseInt(strings.Replace(amount, ".", "", 1), 10, 64)
+	if err != nil || part < 0 || part > whole {
+		return "", "", false
+	}
+	if whole > part {
+		rest = fiscalsign.MinorToDecimalString(whole - part)
+	}
+	if part > 0 {
+		taken = fiscalsign.MinorToDecimalString(part)
+	}
+	return rest, taken, true
 }
 
 // cut keeps a text within the length the API takes.
@@ -135,13 +154,25 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		if itemized {
 			continue // checked above, sent as positions
 		}
-		req.CbChargeItems = append(req.CbChargeItems, ChargeItem{
-			Quantity:         "1",
-			Description:      "Sale VAT " + string(r.pct) + "%",
-			Amount:           json.Number(v.Amount),
-			VATRate:          r.pct,
-			FtChargeItemCase: chargeItemCaseBase | r.nibble,
-		})
+		add := func(text, amount string, nibble uint64) {
+			req.CbChargeItems = append(req.CbChargeItems, ChargeItem{
+				Quantity: "1", Description: text, Amount: json.Number(amount), VATRate: r.pct,
+				FtChargeItemCase: chargeItemCaseBase | nibble,
+			})
+		}
+		rest, part, ok := split(v.Amount, sale.NotTaxable)
+		if v.VATRate != "NULL" || sale.NotTaxable == 0 {
+			rest, part, ok = v.Amount, "", true
+		}
+		if !ok {
+			return ReceiptRequest{}, errUnmapped
+		}
+		if rest != "" {
+			add("Sale VAT "+string(r.pct)+"%", rest, r.nibble)
+		}
+		if part != "" {
+			add("Not taxable", part, notTaxableNibble)
+		}
 	}
 	if itemized {
 		req.CbChargeItems = items
@@ -150,11 +181,26 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		if !isDecimal(pay.Amount) {
 			return ReceiptRequest{}, errUnmapped
 		}
-		item := PayItem{FtPayItemID: payItemID(opID, i), Description: "Non-cash", Amount: json.Number(pay.Amount), FtPayItemCase: payItemCaseNonCash}
-		if pay.PaymentType == "CASH" {
-			item.Description, item.FtPayItemCase = "Cash", payItemCaseCash
+		add := func(n int, text, amount string, c uint64) {
+			req.CbPayItems = append(req.CbPayItems, PayItem{FtPayItemID: payItemID(opID, n), Description: text, Amount: json.Number(amount), FtPayItemCase: c})
 		}
-		req.CbPayItems = append(req.CbPayItems, item)
+		if pay.PaymentType == "CASH" {
+			add(i, "Cash", pay.Amount, payItemCaseCash)
+			continue
+		}
+		rest, voucher := pay.Amount, ""
+		if sale.VoucherPaid != 0 {
+			var ok bool
+			if rest, voucher, ok = split(pay.Amount, sale.VoucherPaid); !ok {
+				return ReceiptRequest{}, errUnmapped
+			}
+		}
+		if rest != "" {
+			add(i, "Non-cash", rest, payItemCaseNonCash)
+		}
+		if voucher != "" {
+			add(len(sale.Payments), "Voucher", voucher, payItemCaseVoucher)
+		}
 	}
 	if isReturn {
 		asReturn(&req, sale.Original)

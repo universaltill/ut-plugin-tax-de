@@ -104,6 +104,7 @@ type Line struct {
 	Amount    int64       `json:"amount"`
 	Tax       int64       `json:"tax"`
 	RateBP    int         `json:"rate_bp"`
+	Takeaway  bool        `json:"takeaway"` // contract 1.24.0; false also when an older core does not say
 }
 
 // Request is the `fiscal.sign.ask` payload (contract v1.1.0+, currently

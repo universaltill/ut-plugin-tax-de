@@ -67,6 +67,11 @@ type Options struct {
 type Receipt struct {
 	VAT      []VATAmount
 	Payments []PaymentAmount
+	// VoucherPaid is the part of the NON_CASH payment that vouchers paid, and
+	// NotTaxable the part of the NULL bucket that is not taxable at all: tips for
+	// staff and gift vouchers sold. In minor units, for a provider that tells
+	// them apart.
+	VoucherPaid, NotTaxable int64
 }
 
 // standardRateBP is Germany's standard VAT rate (fiskaly NORMAL).
@@ -140,9 +145,12 @@ func BuildReceipt(req Request, opt Options) (Receipt, error) {
 
 	saleGross := copyBuckets(gross)
 	payBuckets := map[string]int64{}
-	var employeeTips, businessTips int64
+	var employeeTips, businessTips, voucherPaid int64
 	for _, p := range req.Payments {
 		payBuckets[PaymentTypeBucket(p.Method)] += p.Amount
+		if strings.EqualFold(p.Method, "voucher") {
+			voucherPaid += p.Amount
+		}
 		switch p.TipRecipient {
 		case "", TipRecipientEmployee:
 			employeeTips += p.TipAmount
@@ -196,7 +204,7 @@ func BuildReceipt(req Request, opt Options) (Receipt, error) {
 		return Receipt{}, fmt.Errorf("%w: VAT side %d != payment side %d", ErrCannotSign, vatSum, paySum)
 	}
 
-	r := Receipt{}
+	r := Receipt{VoucherPaid: voucherPaid, NotTaxable: employeeTips + vouchers}
 	for rate, cents := range vatBuckets {
 		r.VAT = append(r.VAT, VATAmount{VATRate: rate, Amount: MinorToDecimalString(cents)})
 	}

@@ -170,5 +170,6 @@ const (
 	// ("Non-cash") would be a stored-value card there. The till does not say
 	// which kind of card it was, and DSFinV-K 3.0.1 allows "Unbar" for that.
 	payItemCaseNonCash = receiptCaseCountryDE | 0x000B
-	LateSigningFlag    = uint64(0x0001_0000) // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
+	payItemCaseVoucher = receiptCaseCountryDE | 0x0006 // multi-purpose only: the till takes no other voucher as payment
+	LateSigningFlag    = uint64(0x0001_0000)           // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
 )
