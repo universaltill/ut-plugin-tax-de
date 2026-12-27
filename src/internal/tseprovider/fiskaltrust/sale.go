@@ -51,11 +51,11 @@ const (
 	maxField         = 50                  // ART_NR, GTIN and WARENGR
 )
 
-// chargeItems maps the positions of the sale. ok is false when there are none,
-// or when they do not add up to the signed sums: then the sums are sent.
 // unitText is the unit as the German export shows it.
 var unitText = map[string]string{"each": "St\u00fcck", "kg": "kg"}
 
+// chargeItems maps the positions of the sale. ok is false when there are none,
+// or when they do not add up to the signed sums: then the sums are sent.
 func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 	have := map[string]int64{}
 	for _, i := range sale.Items {

@@ -204,7 +204,7 @@ func (p *Provider) Finish(sale tseprovider.Sale) (tseprovider.Evidence, tseprovi
 }
 
 // ResendBudget is the longest a Finish may have run for the re-send after the
-// init to still be attempted: core's fiscal.sign.ask budget is 3000 ms and the
+// init to still be attempted: core's fiscal.sign.ask budget is 10 s and the
 // re-send is a second network round trip.
 const ResendBudget = 1300 * time.Millisecond
 
