@@ -1,0 +1,21 @@
+# Asking for the answer to a cash movement (ut-docs#9002), 0.21.0
+
+- Independent review: pending.
+- Base: `0a6b554b11c3ca9fc308263a87a706a2bf788e11`. Not merged before till 0.47.0 is out.
+
+## What changed
+
+`fiscal.record.ask` takes the kind `cash_movement_ask` (contract 1.30.0). `AskRecord` sends the receipt of the first request again with the flag `0x80000000`, "receipt request". fiskaltrust then returns the answer it stored and signs nothing.
+
+- Production answers `not-supported`, without a request, until ADR-0056 amendment 2 (Proposed) is accepted.
+- Every ask has a new operation id. Under an old one fiskaltrust repeats an old "not there".
+- `not-found` only for a 400 whose detail has "Empty response from Middleware". The API gives no code for it, so this rests on a text. Any other answer is `unreachable`, and the till asks again.
+- The state flags of a stored answer say nothing about the queue today, so they are not noted.
+
+## What the sandbox did (27 December 2026)
+
+Asked by a probe with the same request, not yet by this plugin: a movement it had came back with its first receipt number; one it never had gave the 400. The export has no row for the asking.
+
+## Tests
+
+- Unit tests and the `RecordAsk` tests of the compiled add-on, against the stub only.
