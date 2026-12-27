@@ -8,6 +8,7 @@ import (
 	"github.com/universaltill/ut-plugin-tax-de/src/fiscalsign"
 	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider"
 	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider/fiskaltrust"
+	"github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider/fiskaltrust/ftstub"
 )
 
 // ADR-0056 amendment (Proposed): a sale of an outage goes out as "failed
@@ -100,6 +101,18 @@ func TestCancelSale(t *testing.T) {
 	}
 	if f64(t, pay[0].(map[string]any)["Amount"]) != -2.04 {
 		t.Errorf("payment %v", pay[0])
+	}
+}
+
+// The entry stays with the manager until the cancellation itself is signed.
+func TestCancelSale_WithoutASignatureIsNotDone(t *testing.T) {
+	for _, state := range []uint64{0x4445_2000_0000_0000, 0x4445_2000_0000_0008} {
+		r := newRig()
+		r.st.Set(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), "x")
+		r.stub.Next(ftstub.Reply{Status: 200, Body: ftstub.WithRef(ftstub.Receipt(state, nil), "cancel-"+sale().SaleID)})
+		if res := r.p.CancelSale(sale(), fixedNow); res.Kind != tseprovider.KindUnreachable {
+			t.Errorf("state %x: %+v", state, res)
+		}
 	}
 }
 

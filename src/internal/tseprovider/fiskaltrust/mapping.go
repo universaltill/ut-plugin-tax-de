@@ -154,7 +154,9 @@ func lateModeOnly(state uint64) bool { return state&ftStateGlobalMask == 0x08 }
 
 // MapRecorded maps the answer to a receipt whose signature the till does not
 // need. A failed receipt starts the late mode, and every receipt until its end
-// has that state, so it counts as recorded.
+// has that state, so it counts as recorded. This holds for a day closing and a
+// cash movement too: the provider has the record, and what signatures it sent
+// are kept (contract fiscal.record.ask, "receipts").
 func MapRecorded(status int, body []byte, transportErr error, ref string) Outcome {
 	o := MapZero(status, body, transportErr, ref)
 	if rr, ok := decodeReceipt(body, ref); ok && o.Reached && lateModeOnly(*rr.FtState) {

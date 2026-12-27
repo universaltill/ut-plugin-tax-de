@@ -26,7 +26,7 @@ func (p *Provider) LateSale(sale tseprovider.Sale) tseprovider.Result {
 	opID := signOperationID(sale.SaleID)
 	req, err := p.buildSale(sale, opID)
 	req.FtReceiptCase |= lateFlag
-	return p.amend("late", opID, req, err)
+	return p.amend("late", opID, req, err, MapRecorded)
 }
 
 // CancelSale cancels a signed sale that the till did not store. at is when the
@@ -42,10 +42,10 @@ func (p *Provider) CancelSale(sale tseprovider.Sale, at time.Time) tseprovider.R
 	req.CbPreviousReceiptReference = req.CbReceiptReference
 	req.CbReceiptReference = "cancel-" + sale.SaleID
 	req.CbReceiptMoment = at.UTC().Format(time.RFC3339)
-	return p.amend("cancel", opID, req, err)
+	return p.amend("cancel", opID, req, err, MapSign) // done only once it is signed
 }
 
-func (p *Provider) amend(what, opID string, req ReceiptRequest, berr error) tseprovider.Result {
+func (p *Provider) amend(what, opID string, req ReceiptRequest, berr error, judge func(int, []byte, error, string) Outcome) tseprovider.Result {
 	body, merr := json.Marshal(req)
 	if !p.mayAmend() || berr != nil || merr != nil {
 		p.logf(what, tseprovider.NotSupported())
@@ -57,7 +57,7 @@ func (p *Provider) amend(what, opID string, req ReceiptRequest, berr error) tsep
 		return bad
 	}
 	resp, derr := p.call(base, pos, PathSign, opID, body)
-	o := MapRecorded(resp.Status, resp.Body, derr, req.CbReceiptReference)
+	o := judge(resp.Status, resp.Body, derr, req.CbReceiptReference)
 	p.noteSign(o)
 	p.logf(what, o.Result)
 	return o.Result
