@@ -52,6 +52,9 @@ const (
 
 // chargeItems maps the positions of the sale. ok is false when there are none,
 // or when they do not add up to the signed sums: then the sums are sent.
+// unitText is the unit as the German export shows it.
+var unitText = map[string]string{"each": "St\u00fcck", "kg": "kg"}
+
 func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 	have := map[string]int64{}
 	for _, i := range sale.Items {
@@ -70,7 +73,7 @@ func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 			flags = takeawayFlag
 		}
 		have[i.VATRate] += i.Amount
-		out = append(out, ChargeItem{
+		c := ChargeItem{
 			Quantity:         json.Number(i.Quantity),
 			Description:      cut(text),
 			Amount:           json.Number(fiscalsign.MinorToDecimalString(i.Amount)),
@@ -78,7 +81,17 @@ func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 			FtChargeItemCase: chargeItemCaseBase | flags | kind.bits | nibble,
 			ProductNumber:    cut(i.Number),
 			ProductBarcode:   cut(i.Barcode),
-		})
+		}
+		if i.Kind == fiscalsign.ItemArticle {
+			c.ProductGroup = cut(i.Group)
+			if u := unitText[i.Unit]; u != "" {
+				c.Unit, c.UnitQuantity = u, "1"
+			}
+			if i.UnitPrice != 0 {
+				c.UnitPrice = json.Number(fiscalsign.MinorToDecimalString(i.UnitPrice))
+			}
+		}
+		out = append(out, c)
 	}
 	for _, v := range sale.VAT {
 		if fiscalsign.MinorToDecimalString(have[v.VATRate]) != v.Amount {
@@ -144,6 +157,9 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		CbReceiptMoment:    sale.Moment.UTC().Format(time.RFC3339),
 		CbChargeItems:      []ChargeItem{},
 		CbPayItems:         []PayItem{},
+	}
+	if sale.CashierNo > 0 {
+		req.CbUser = strconv.FormatInt(sale.CashierNo, 10)
 	}
 	items, itemized := chargeItems(sale)
 	for _, v := range sale.VAT {

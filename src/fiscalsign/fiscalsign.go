@@ -104,6 +104,8 @@ type Line struct {
 	Amount    int64       `json:"amount"`
 	Tax       int64       `json:"tax"`
 	RateBP    int         `json:"rate_bp"`
+	Group     string      `json:"group"`    // contract 1.25.0, with Unit
+	Unit      string      `json:"unit"`     // "each" or "kg"
 	Takeaway  bool        `json:"takeaway"` // contract 1.24.0; false also when an older core does not say
 }
 
@@ -142,6 +144,8 @@ type Request struct {
 	Lines []Line `json:"lines"`
 	// OriginalSale (contract 1.21.0) is set on a return that belongs to a sale.
 	OriginalSale *OriginalSale `json:"original_sale"`
+	// CashierNo is a stable number for the cashier (contract 1.26.0).
+	CashierNo int64 `json:"cashier_no"`
 }
 
 // OriginalSale is the sale a return gives back.

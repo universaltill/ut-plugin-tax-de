@@ -28,9 +28,9 @@ func TestBuildItems_ArticlesAndLineDiscount(t *testing.T) {
 		Lines:        []Line{line("Cappuccino", "2", 480, 60, 900, 144, 1900), line("Croissant", "1", 300, 0, 300, 20, 700)}}
 	got, ok := BuildItems(req)
 	want := []Item{
-		{Kind: ItemArticle, Number: "n-Cappuccino", Name: "Cappuccino", Quantity: "2", Amount: 960, RateBP: 1900},
+		{Kind: ItemArticle, Number: "n-Cappuccino", Name: "Cappuccino", Quantity: "2", Amount: 960, RateBP: 1900, UnitPrice: 480},
 		{Kind: ItemDiscount, Number: "n-Cappuccino", Name: "Cappuccino", Quantity: "1", Amount: -60, RateBP: 1900},
-		{Kind: ItemArticle, Number: "n-Croissant", Name: "Croissant", Quantity: "1", Amount: 300, RateBP: 700},
+		{Kind: ItemArticle, Number: "n-Croissant", Name: "Croissant", Quantity: "1", Amount: 300, RateBP: 700, UnitPrice: 300},
 	}
 	if !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("ok=%v\n got %+v\nwant %+v", ok, got, want)

@@ -2,6 +2,7 @@ package fiskaltrust
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,6 +88,15 @@ func saleFrom(t *testing.T, payload string) tseprovider.Sale {
 	return tseprovider.Sale{VAT: r.VAT, Payments: r.Payments, VoucherPaid: r.VoucherPaid, NotTaxable: r.NotTaxable, Items: items}
 }
 
+// The till's second voucher payment, "gift" (Gift Card), is a voucher too.
+func TestCodes_GiftCardAsPayment(t *testing.T) {
+	_, pays := codesOf(t, saleFrom(t, `{"tax_inclusive":true,"total":900,"vat_breakdown":[{"rate_bp":1900,"net":900,"tax":144}],
+		"payments":[{"method":"gift","amount":400},{"method":"voucher","amount":200},{"method":"card","amount":300}]}`))
+	if len(pays) != 2 || pays[0x06] != "6.00" || pays[0x0B] != "3.00" {
+		t.Errorf("%v", pays)
+	}
+}
+
 // A voucher that pays is not "cashless": it has a code of its own.
 func TestCodes_VoucherAsPayment(t *testing.T) {
 	_, pays := codesOf(t, saleFrom(t, `{"tax_inclusive":true,"total":1000,"vat_breakdown":[{"rate_bp":1900,"net":1000,"tax":160}],
@@ -119,5 +129,42 @@ func TestCodes_SumsKeepNotTaxableApart(t *testing.T) {
 		"payments":[{"method":"cash","amount":3150,"tip_amount":150}]}`))
 	if len(items) != 3 || items[0x03] != "8.00" || items[0x07] != "2.00" || items[0x08] != "21.50" {
 		t.Errorf("%v", items)
+	}
+}
+
+// fiskaltrust, Germany, "DSFinV-K Generation", Table 1 (read 2026-12-27) lists
+// product group, unit, factor and unit price of an article as mandatory. A
+// discount is not an article and carries none.
+func TestSale_MandatoryExportFields(t *testing.T) {
+	sale := saleFrom(t, `{"tax_inclusive":true,"total":1090,"payments":[{"method":"cash","amount":1090}],
+		"vat_breakdown":[{"rate_bp":1900,"net":1090,"tax":174}],
+		"lines":[{"name":"Coffee","quantity":2,"unit_price":400,"discount":100,"amount":700,"rate_bp":1900,"group":"Hot drinks","unit":"each"},
+			{"name":"Beans","quantity":0.325,"unit_price":1200,"amount":390,"rate_bp":1900,"unit":"kg"}]}`)
+	sale.SaleID, sale.Moment = "s", time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	req, err := New(Config{Environment: EnvSandbox}, nil).buildSale(sale, "op")
+	if err != nil || len(req.CbChargeItems) != 3 {
+		t.Fatalf("%v, %d items", err, len(req.CbChargeItems))
+	}
+	// Nobody known: the field is left out, not sent as "0".
+	if raw, _ := json.Marshal(req); strings.Contains(string(raw), "cbUser") {
+		t.Errorf("a cashier nobody named: %s", raw)
+	}
+	sale.CashierNo = 7
+	if known, err := New(Config{Environment: EnvSandbox}, nil).buildSale(sale, "op"); err != nil || known.CbUser != "7" {
+		t.Errorf("cashier number: %v %q", err, known.CbUser)
+	}
+	want := [][4]string{{"Hot drinks", "St\u00fcck", "1", "4.00"}, {"", "", "", ""}, {"", "kg", "1", "12.00"}}
+	for i, w := range want {
+		c := req.CbChargeItems[i]
+		if got := [4]string{c.ProductGroup, c.Unit, string(c.UnitQuantity), string(c.UnitPrice)}; got != w {
+			t.Errorf("item %d: %q, want %q", i+1, got, w)
+		}
+	}
+	// Prices before tax: the gross price of one piece is not known exactly.
+	net := saleFrom(t, `{"tax_inclusive":false,"total":119,"payments":[{"method":"cash","amount":119}],
+		"vat_breakdown":[{"rate_bp":1900,"net":100,"tax":19}],"lines":[{"name":"X","quantity":1,"unit_price":100,"amount":100,"tax":19,"rate_bp":1900,"unit":"each"}]}`)
+	net.SaleID, net.Moment = "s", sale.Moment
+	if req, err = New(Config{Environment: EnvSandbox}, nil).buildSale(net, "op"); err != nil || len(req.CbChargeItems) != 1 || req.CbChargeItems[0].UnitPrice != "" {
+		t.Errorf("%v %+v", err, req.CbChargeItems)
 	}
 }

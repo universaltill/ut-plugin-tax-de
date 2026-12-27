@@ -107,6 +107,8 @@ type Sale struct {
 	Items []fiscalsign.Item
 	// Original is the sale a return gives back; nil when unknown.
 	Original *fiscalsign.OriginalSale
+	// CashierNo is the till's number for the cashier; 0 when unknown.
+	CashierNo int64
 	// Moment is when the sale happened (UTC). REQUIRED by a provider that signs
 	// a request body containing it (fiskaltrust): the zero value is refused
 	// (unreachable, nothing sent), because a clock fallback would make a retry a

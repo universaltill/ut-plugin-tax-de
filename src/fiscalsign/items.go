@@ -30,6 +30,8 @@ type Item struct {
 	Amount          int64
 	RateBP          int
 	VATRate         string // the bucket of RateBP; set by ReceiptItems
+	Group, Unit     string // of an article
+	UnitPrice       int64  // gross, of an article; 0 when only the net price is known
 	Takeaway        bool   // an article to take away, and its discount
 }
 
@@ -123,9 +125,13 @@ func BuildItems(req Request) (items []Item, ok bool) {
 			// same rate; the two still add up to the line's gross.
 			discount += (l.Discount*int64(l.RateBP) + 5000) / 10000
 		}
-		it := Item{Kind: ItemArticle, Number: l.Number, Barcode: l.Barcode, Name: l.Name, Quantity: l.Quantity.String(), Amount: gross + discount, RateBP: l.RateBP, Takeaway: l.Takeaway}
+		unitPrice := int64(0)
+		if inclusive {
+			unitPrice = l.UnitPrice
+		}
+		it := Item{Kind: ItemArticle, Number: l.Number, Barcode: l.Barcode, Name: l.Name, Quantity: l.Quantity.String(), Amount: gross + discount, RateBP: l.RateBP, Takeaway: l.Takeaway, Group: l.Group, Unit: l.Unit, UnitPrice: unitPrice}
 		add(it)
-		it.Kind, it.Quantity, it.Amount = ItemDiscount, "1", -discount
+		it.Kind, it.Quantity, it.Amount, it.UnitPrice = ItemDiscount, "1", -discount, 0
 		add(it)
 	}
 	for _, v := range req.VoucherIssues {

@@ -169,7 +169,7 @@ func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
 		saleType = "return"
 	}
 	ev, res := newFiskaltrust(rec, &ftDoer{}).Finish(tseprovider.Sale{
-		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments, VoucherPaid: receipt.VoucherPaid, NotTaxable: receipt.NotTaxable, Items: items, Original: req.OriginalSale,
+		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments, VoucherPaid: receipt.VoucherPaid, NotTaxable: receipt.NotTaxable, Items: items, Original: req.OriginalSale, CashierNo: req.CashierNo,
 		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID,
 	})
 	switch res.Kind {

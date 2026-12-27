@@ -59,10 +59,12 @@ type ReceiptRequest struct {
 	FtReceiptCase      uint64 `json:"ftReceiptCase"`
 	CbReceiptReference string `json:"cbReceiptReference"`
 	// CbPreviousReceiptReference is the receipt a return gives back.
-	CbPreviousReceiptReference string       `json:"cbPreviousReceiptReference,omitempty"`
-	CbReceiptMoment            string       `json:"cbReceiptMoment"` // UTC, RFC3339
-	CbChargeItems              []ChargeItem `json:"cbChargeItems"`   // never null: [] for a zero receipt
-	CbPayItems                 []PayItem    `json:"cbPayItems"`      // never null
+	CbPreviousReceiptReference string `json:"cbPreviousReceiptReference,omitempty"`
+	CbReceiptMoment            string `json:"cbReceiptMoment"` // UTC, RFC3339
+	// CbUser is the till's number for the cashier, never the name (personal data).
+	CbUser        string       `json:"cbUser,omitempty"`
+	CbChargeItems []ChargeItem `json:"cbChargeItems"` // never null: [] for a zero receipt
+	CbPayItems    []PayItem    `json:"cbPayItems"`    // never null
 }
 
 // ChargeItem is schema `ChargeItem` (subset). Quantity/Amount/VATRate are
@@ -76,6 +78,11 @@ type ChargeItem struct {
 	FtChargeItemCase uint64      `json:"ftChargeItemCase"` // schema `ChargeItemCase`
 	ProductNumber    string      `json:"ProductNumber,omitempty"`
 	ProductBarcode   string      `json:"ProductBarcode,omitempty"`
+	// Mandatory for the DSFinV-K export of an article ("DSFinV-K Generation").
+	ProductGroup string      `json:"ProductGroup,omitempty"`
+	Unit         string      `json:"Unit,omitempty"`
+	UnitQuantity json.Number `json:"UnitQuantity,omitempty"`
+	UnitPrice    json.Number `json:"UnitPrice,omitempty"` // gross
 }
 
 // PayItem is schema `PayItemResponse` (the type /sign's cbPayItems uses). The

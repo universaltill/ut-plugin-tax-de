@@ -151,8 +151,8 @@ func TestLive_StoppedForGood(t *testing.T) {
 	q := &queueDoer{closed: true}
 	p := liveProvider(q, NewMemStore(), livePosID)
 	for range 2 {
-		if res := p.StartQueue(); res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_queue_closed" || q.starts() != 1 ||
-			p.QueueState() != QueueOutOfService || p.QueueReason() != "ft_queue_closed" {
+		if res := p.StartQueue(); res.Kind != tseprovider.KindUnreachable || res.Reason != "queue_closed" || q.starts() != 1 ||
+			p.QueueState() != QueueOutOfService || p.QueueReason() != "queue_closed" {
 			t.Fatalf("%+v, %d sent, %q %q", res, q.starts(), p.QueueState(), p.QueueReason())
 		}
 	}

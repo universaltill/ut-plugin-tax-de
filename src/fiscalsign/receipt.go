@@ -148,7 +148,7 @@ func BuildReceipt(req Request, opt Options) (Receipt, error) {
 	var employeeTips, businessTips, voucherPaid int64
 	for _, p := range req.Payments {
 		payBuckets[PaymentTypeBucket(p.Method)] += p.Amount
-		if strings.EqualFold(p.Method, "voucher") {
+		if strings.EqualFold(p.Method, "voucher") || strings.EqualFold(p.Method, "gift") {
 			voucherPaid += p.Amount
 		}
 		switch p.TipRecipient {

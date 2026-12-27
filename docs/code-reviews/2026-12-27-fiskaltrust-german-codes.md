@@ -43,15 +43,32 @@ All values stand on `0x4445_2000_0000_0000`. V is the VAT digit.
 
 ## Decisions
 - `0B` for cards: the till does not say whether a card was debit or credit. DSFinV-K 3.0.1, "Zahlart Unbar", allows Unbar for a till that cannot tell cashless payments apart. fiskaltrust has no better code for that case; its general "NonCash" is a stored-value card in Germany.
-- `06` for every voucher that pays: the till takes only multi-purpose vouchers as payment.
+- `06` for every voucher that pays: payment method `voucher` takes only multi-purpose vouchers. Method `gift` (Gift Card, not tracked by the till) is sent as `06` too.
 - Tips for staff and gift vouchers without lines share one item, "Not taxable".
+
+## Fields that the export needs
+[DSFinV-K Generation, Germany](https://docs.fiskaltrust.cloud/docs/poscreators/middleware-doc/germany/dsfinv-k), Table 1, read on 2026-12-27, lists what the till must send.
+
+| Field | Request | State |
+|---|---|---|
+| ART_NR, GTIN, MENGE | ProductNumber, ProductBarcode, Quantity | sent |
+| WARENGR | ProductGroup | sent from contract 1.25.0; empty for an article without a category |
+| EINHEIT, FAKTOR | Unit ("Stück" or "kg"), UnitQuantity 1 | sent from contract 1.25.0 |
+| STK_BR | UnitPrice, gross | sent when the shop's prices include VAT |
+| INHAUS | takeaway flag | sent |
+| BEDIENER_NAME | cbUser | a stable cashier number from contract 1.26.0, never the name, until the legal read has decided |
+| KUNDE_* ("if available") | cbCustomer | not sent; the same question for the legal read |
+| Daily closing | receipt 0x2011 | sent; "Without the daily-closing-receipts the DSFinV-K export will be empty" |
 
 ## Open, for the sandbox run
 - fiskaltrust wants a discount directly after its position. A discount on the whole sale is sent as one item per VAT rate at the end, because it does not belong to one position.
+- A deposit refund: does a negative amount with both flags (refund and returnable) really become PfandRueckzahlung? The general page says that the refund flag inverts the sign.
+- A voucher as payment, alone and mixed, and a return paid back to a voucher.
+- Every case is checked in the DSFinV-K export, not only in the answer.
 - A returned voucher sale has a negative amount, which the table reads as a redemption.
 - On a return the discount is positive with the refund flag. In Germany that flag has no effect, so it may be exported as an extra charge.
 - An order with mixed eat-in and takeaway items is sent item by item. A core before contract 1.24.0 does not say it, and then no takeaway flag is sent.
 - Nothing of this table has run against fiskaltrust yet. A code can be published correctly and still be refused.
 
 ## Tests
-Seen failing first, then passing: the table (voucher payment, takeaway), a sale paid with voucher, card and cash, a voucher alone, a takeaway article with discount, sums without lines with tip, gift voucher and an exempt sale.
+Seen failing first, then passing: the table (voucher payment, takeaway), a sale paid with voucher, card and cash, a voucher alone, a takeaway article with discount, sums without lines with tip, gift voucher and an exempt sale. The mandatory export fields: with a group, weighed, a discount, prices without VAT.

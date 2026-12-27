@@ -324,7 +324,7 @@ func (p *Provider) Register() tseprovider.Result {
 // A queue that was stopped for good answers like one that never started, and a
 // start receipt does not start it again (docs.fiskaltrust.eu, "Queue
 // Lifecycle", read 2026-12-26). So it is asked once more afterwards:
-// ft_queue_closed means that the shop needs a new CashBox.
+// queue_closed means that the shop needs a new CashBox.
 func (p *Provider) StartQueue() tseprovider.Result {
 	base, pos, bad, failed := p.precheck()
 	if failed {
@@ -351,8 +351,8 @@ func (p *Provider) StartQueue() tseprovider.Result {
 			return res
 		}
 	}
-	p.setQueueState(QueueOutOfService, "ft_queue_closed")
-	return tseprovider.Fail(tseprovider.KindUnreachable, "ft_queue_closed")
+	p.setQueueState(QueueOutOfService, "queue_closed")
+	return tseprovider.Fail(tseprovider.KindUnreachable, "queue_closed")
 }
 
 // setQueueState records the last known queue state and its reason code (both
