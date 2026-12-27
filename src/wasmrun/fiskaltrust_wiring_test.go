@@ -203,15 +203,27 @@ func TestWP3_FiskaltrustSignFailuresAnswerUnreachable(t *testing.T) {
 	}
 }
 
-func TestWP3_FiskaltrustProductionIsNotSupportedAndSendsNothing(t *testing.T) {
+// A live account signs at the production address with our production id
+// (ut-docs#8921). The stub answers; nothing leaves this test.
+func TestFiskaltrustProductionSigns(t *testing.T) {
 	wasm := buildWasm(t)
 	stub := ftstub.New(ftBox, ftToken)
 	out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), signAskEvent)
-	if got := decodeAnswer(t, out); got["status"] != "unreachable" {
-		t.Errorf("status = %v", got["status"])
+	if got := decodeAnswer(t, out); got["status"] != "approved" {
+		t.Errorf("answer %q", out)
 	}
-	if n := len(stub.Requests()); n != 0 {
-		t.Errorf("%d requests for production, want 0 (ft_no_possystem_id)", n)
+	onlyProduction(t, stub)
+}
+
+func onlyProduction(t *testing.T, stub *ftstub.Stub) {
+	t.Helper()
+	if len(stub.Requests()) == 0 {
+		t.Error("no request")
+	}
+	for _, r := range stub.Requests() {
+		if !strings.HasPrefix(r.URL, "https://"+fiskaltrust.ProductionHost+"/") || r.Header[fiskaltrust.HeaderPosSystemID] != fiskaltrust.ProductionPosSystemID {
+			t.Errorf("request to %s with the PosSystemId %q", r.URL, r.Header[fiskaltrust.HeaderPosSystemID])
+		}
 	}
 }
 
@@ -241,8 +253,8 @@ func TestWP3_StatusTestOK(t *testing.T) {
 	if got["host"] != "possystem-api-sandbox.fiskaltrust.eu" {
 		t.Errorf("host = %v", got["host"])
 	}
-	if envs, _ := got["environments"].([]any); len(envs) != 1 || envs[0] != "sandbox" {
-		t.Errorf("environments = %v, want [sandbox] only", got["environments"])
+	if envs, _ := got["environments"].([]any); len(envs) != 2 || envs[0] != "sandbox" || envs[1] != "production" {
+		t.Errorf("environments = %v, want both", got["environments"])
 	}
 	if got["http_status"] != float64(200) {
 		t.Errorf("http_status = %v", got["http_status"])
@@ -336,7 +348,6 @@ func TestWP3_StatusTestSteps(t *testing.T) {
 			h.respond = func(httpCall) (int, string, bool) { return 200, `{"Message":"other"}`, true }
 		}},
 		{"parse_not_json", "parse", 200, func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 200, `<html>`, true } }},
-		{"production_not_supported", "not_permitted", 0, func(h *stubHost) { h.credJSON = ftRecord("production") }},
 	}
 	for _, c := range cases {
 		h := ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox"))
@@ -349,7 +360,7 @@ func TestWP3_StatusTestSteps(t *testing.T) {
 		if c.httpStatus != 0 && got["http_status"] != c.httpStatus {
 			t.Errorf("%s: http_status = %v, want %v", c.name, got["http_status"], c.httpStatus)
 		}
-		if envs, _ := got["environments"].([]any); len(envs) != 1 || envs[0] != "sandbox" {
+		if envs, _ := got["environments"].([]any); len(envs) != 2 || envs[0] != "sandbox" || envs[1] != "production" {
 			t.Errorf("%s: environments = %v", c.name, got["environments"])
 		}
 		if strings.Contains(out, ftToken) || strings.Contains(logsAndStorage(h), ftToken) {
@@ -582,9 +593,15 @@ func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 	if out, _ := run(t, wasm, h, closed); decodeAnswer(t, out)["status"] != "unreachable" {
 		t.Errorf("an outage answered %q", out)
 	}
-	h = ftHost(ftstub.New(ftBox, ftToken), ftRecord("production"))
-	if out, h := run(t, wasm, h, closed); decodeAnswer(t, out)["status"] != "unreachable" || len(h.calls) != 0 {
-		t.Errorf("production answered %q with %d calls", out, len(h.calls))
+	for _, ev := range []string{closed, cash} {
+		stub := ftstub.New(ftBox, ftToken)
+		if out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), ev); decodeAnswer(t, out)["status"] != "recorded" {
+			t.Errorf("production answered %q", out)
+		}
+		onlyProduction(t, stub)
+	}
+	if out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord("production")), deposit); decodeAnswer(t, out)["status"] == "recorded" || len(h.calls) != 0 {
+		t.Errorf("deposit refund in production: %q with %d calls", out, len(h.calls))
 	}
 	if out, h := run(t, wasm, configuredHost(scriptedFiskaly(t)), closed); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
 		t.Errorf("no fiskaltrust account: %q", out)
@@ -636,7 +653,7 @@ func TestFiskaltrustRecordAsk_EarlierSale(t *testing.T) {
 }
 
 // Op start (contract 1.23.0): one start receipt for a queue that never ran,
-// none for one that runs, none without a production PosSystemId.
+// none for one that runs. In production only op start sends it.
 func TestStatusAsk_Start(t *testing.T) {
 	wasm := buildWasm(t)
 	ask := strings.Replace(statusTest, `"test"`, `"start"`, 1)
@@ -663,8 +680,12 @@ func TestStatusAsk_Start(t *testing.T) {
 			t.Error("token leaked")
 		}
 	}
-	stub := ftstub.New(ftBox, ftToken)
-	if out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), ask); decodeAnswer(t, out)["status"] != "failed" || len(stub.Requests()) != 0 {
-		t.Errorf("production: %q, %d requests", out, len(stub.Requests()))
+	for event, want := range map[string]int{ask: 1, statusTest: 0, statusRecover: 0, signAskEvent: 0} {
+		stub := ftstub.New(ftBox, ftToken)
+		stub.SetOutOfService(true)
+		if out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), event); starts(stub) != want {
+			t.Errorf("production, %s: %q, %d start receipts, want %d", event, out, starts(stub), want)
+		}
+		onlyProduction(t, stub)
 	}
 }

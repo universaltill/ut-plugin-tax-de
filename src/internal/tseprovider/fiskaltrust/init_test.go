@@ -168,20 +168,22 @@ func TestInit_NeverSentForHealthySignOrOtherFailures(t *testing.T) {
 	}
 }
 
-func TestInit_ProductionNeverCallsInit(t *testing.T) {
-	for _, allow := range []bool{false, true} {
-		stub := ftstub.New(testBox, testToken)
-		stub.SetOutOfService(true)
-		p := fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox,
-			AccessToken: fiskaltrust.NewSecret(testToken), AllowProductionInit: allow}, stub)
-		if _, res := p.Finish(sale()); res.Kind != tseprovider.KindUnreachable {
-			t.Errorf("allow=%v finish: %+v", allow, res)
-		}
-		if res := p.Register(); res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_no_possystem_id" {
-			t.Errorf("allow=%v register: %+v", allow, res)
-		}
-		if len(stub.Requests()) != 0 {
-			t.Errorf("allow=%v: production sent %d requests", allow, len(stub.Requests()))
+// The plugin leaves AllowProductionInit off, so neither a sale nor a test
+// starts a production queue. Only StartQueue does (live_internal_test.go).
+func TestInit_ProductionNeverStartsByItself(t *testing.T) {
+	stub := ftstub.New(testBox, testToken)
+	stub.SetOutOfService(true)
+	p := fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox,
+		AccessToken: fiskaltrust.NewSecret(testToken)}, stub)
+	if _, res := p.Finish(sale()); res.Kind == tseprovider.KindOK {
+		t.Errorf("finish: %+v", res)
+	}
+	if res := p.Register(); res.Kind != tseprovider.KindNotSupported {
+		t.Errorf("register: %+v", res)
+	}
+	for _, r := range stub.Requests() {
+		if u64(t, decodeSign(t, r)["ftReceiptCase"]) == wantInitCase {
+			t.Error("a start receipt was sent")
 		}
 	}
 }

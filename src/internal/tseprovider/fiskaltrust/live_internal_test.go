@@ -78,20 +78,31 @@ func liveProvider(q *queueDoer, st Store, posID string) *Provider {
 		Now: func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) }}, q)
 }
 
-func TestLive_NothingIsSentWithoutOurPosSystemID(t *testing.T) {
-	if ProductionPosSystemID != "" {
-		t.Fatal("the production PosSystemId is set: check the go-live list in the README first")
+// Each environment carries its own PosSystemId, and only its own. The live id
+// is written out here, so that a change of it needs a second look.
+func TestLive_OurPosSystemIDPerEnvironment(t *testing.T) {
+	const live = "9051d1ed-2a01-4b70-97d0-b2ee897b6f36"
+	if ProductionPosSystemID != live || SandboxPosSystemID == live {
+		t.Fatalf("production id %q, sandbox id %q", ProductionPosSystemID, SandboxPosSystemID)
 	}
-	q := &queueDoer{}
-	p := liveProvider(q, NewMemStore(), "")
-	if _, res := p.Status(); res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_no_possystem_id" {
-		t.Errorf("status %+v", res)
+	for env, want := range map[string]string{EnvProduction: live, EnvSandbox: SandboxPosSystemID} {
+		q := &queueDoer{}
+		New(Config{Environment: env, CashBoxID: liveBox, AccessToken: NewSecret("made-up")}, q).Status()
+		if len(q.reqs) != 1 || q.reqs[0].Header[HeaderPosSystemID] != want {
+			t.Errorf("%s: %d requests, wrong PosSystemId", env, len(q.reqs))
+		}
 	}
-	if res := p.StartQueue(); res.Kind != tseprovider.KindUnreachable {
-		t.Errorf("start %+v", res)
+}
+
+// Open in production is what the sandbox exports of 2026-12-27 have shown.
+// Deposit refunds and corrections of earlier sales are not among it.
+func TestLive_WhatIsOpenInProduction(t *testing.T) {
+	if !ProductionReturnsProven || !ProductionRecordsProven {
+		t.Error("returns, closed days and cash movements are proven but closed")
 	}
-	if len(q.reqs) != 0 {
-		t.Errorf("%d requests", len(q.reqs))
+	p := liveProvider(&queueDoer{running: true}, NewMemStore(), "")
+	if MaySendDepositRefund(EnvProduction) || p.mayAmend() {
+		t.Error("a deposit refund or a correction would go to production")
 	}
 }
 
@@ -168,9 +179,8 @@ func TestLive_NoStartWithoutAnAnswer(t *testing.T) {
 	}
 }
 
-// Closed days and cash movements stay out of production until a sandbox run
-// has proven them, as returns do.
-func TestLive_UnprovenFormatsStayClosed(t *testing.T) {
+// The switch for closed days and cash movements works: closed sends nothing.
+func TestLive_RecordSwitch(t *testing.T) {
 	q := &queueDoer{running: true}
 	rec := Record{ID: "z-1", Kind: RecordDayClose, At: time.Date(2026, 12, 3, 20, 0, 0, 0, time.UTC)}
 	p := liveProvider(q, NewMemStore(), livePosID)

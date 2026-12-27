@@ -251,7 +251,7 @@ func printStatus(s providerStatus) {
 // handleProviderStatusAsk answers fiscal.provider.status.ask for op test
 // (an authenticated /echo), op recover (the zero receipt) and op start (the
 // start receipt, after the owner confirmed it). environments names production
-// only once this build has our production PosSystemId.
+// because this build has our production PosSystemId.
 func handleProviderStatusAsk(raw []byte) {
 	var env struct {
 		Payload struct {

@@ -546,15 +546,12 @@ func TestNoCredential_NothingSent(t *testing.T) {
 	}
 }
 
-func TestProductionEnvironment_NothingSent(t *testing.T) {
-	for _, env := range []string{fiskaltrust.EnvProduction, "staging", ""} {
+func TestUnknownEnvironment_NothingSent(t *testing.T) {
+	for _, env := range []string{"staging", ""} {
 		stub := ftstub.New(testBox, testToken)
 		p := fiskaltrust.New(fiskaltrust.Config{Environment: env, CashBoxID: testBox, AccessToken: fiskaltrust.NewSecret(testToken)}, stub)
 		ev, res := p.Finish(sale())
-		want, kind := "ft_no_possystem_id", tseprovider.KindUnreachable
-		if env != fiskaltrust.EnvProduction {
-			want, kind = "ft_bad_environment", tseprovider.KindNotSupported
-		}
+		want, kind := "ft_bad_environment", tseprovider.KindNotSupported
 		if res.Kind != kind || res.Reason != want || ev != (tseprovider.Evidence{}) {
 			t.Errorf("%q finish: %+v %+v", env, ev, res)
 		}

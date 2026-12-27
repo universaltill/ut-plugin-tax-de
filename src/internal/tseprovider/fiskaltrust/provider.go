@@ -17,8 +17,8 @@ type Logger interface {
 // memory for the life of the Provider (the wiring builds one per dispatch),
 // is only ever put in the x-cashbox-accesstoken header, and is in no output.
 type Config struct {
-	// AllowProductionReturns opens returns in production. Off until a sandbox
-	// run has proven their format: a wrong signature cannot be taken back.
+	// AllowProductionReturns opens returns in production. A wrong signature
+	// cannot be taken back, so it follows ProductionReturnsProven.
 	AllowProductionReturns bool
 	// AllowProductionRecords does the same for closed days and cash movements.
 	AllowProductionRecords bool

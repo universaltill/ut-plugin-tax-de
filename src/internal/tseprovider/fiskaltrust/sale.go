@@ -3,6 +3,7 @@ package fiskaltrust
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -153,7 +154,7 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		return ReceiptRequest{}, errUnmapped
 	}
 	isReturn := sale.SaleType == "return"
-	if isReturn && !p.mayReturn() {
+	if isReturn && (!p.mayReturn() || p.closedVoucherReturn(sale)) {
 		return ReceiptRequest{}, errUnmapped
 	}
 	if len(sale.VAT) == 0 && len(sale.Payments) == 0 {
@@ -287,7 +288,16 @@ const (
 	refundReceiptFlag = uint64(0x0100_0000) // the whole receipt comes back
 )
 
-// mayReturn: a return goes out in the sandbox only, until its format is proven.
+// closedVoucherReturn: a voucher sale that comes back is a redemption in the
+// German export (sandbox run of 2026-12-27), so production gets none. The till
+// builds no such return.
+func (p *Provider) closedVoucherReturn(sale tseprovider.Sale) bool {
+	return p.cfg.Environment != EnvSandbox && slices.ContainsFunc(sale.Items, func(i fiscalsign.Item) bool {
+		return i.Kind == fiscalsign.ItemGiftVoucher || i.Kind == fiscalsign.ItemVoucher
+	})
+}
+
+// mayReturn: production takes returns only with the switch in Config.
 func (p *Provider) mayReturn() bool {
 	return p.cfg.Environment == EnvSandbox || (p.cfg.Environment == EnvProduction && p.cfg.AllowProductionReturns)
 }
