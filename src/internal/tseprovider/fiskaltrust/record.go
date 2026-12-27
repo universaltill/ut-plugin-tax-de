@@ -76,6 +76,9 @@ func (p *Provider) cashMovement(rec Record) (receiptCase uint64, item ChargeItem
 // fiskaltrust answered with healthy state flags; it claims no signature.
 func (p *Provider) Record(rec Record) tseprovider.Result {
 	base, pos, bad, failed := p.precheck()
+	if !failed && p.cfg.Environment != EnvSandbox && !p.cfg.AllowProductionRecords {
+		bad, failed = tseprovider.Fail(tseprovider.KindUnreachable, "ft_unmapped_record"), true
+	}
 	if failed {
 		p.logf("record", bad)
 		return bad

@@ -162,7 +162,9 @@ func (s *Stub) sign(body []byte) fiskaltrust.Response {
 	if err := json.Unmarshal(body, &rr); err != nil {
 		return resp(400, Problem(400, "Bad request", "", "body is not a ReceiptRequest"))
 	}
-	if rr.FtReceiptCase == fiskaltrust.ReceiptCaseZero {
+	// A queue that never ran, or was stopped, answers a zero receipt with the same
+	// state too; unverified against the real service.
+	if rr.FtReceiptCase == fiskaltrust.ReceiptCaseZero && !s.outOfSvc {
 		s.failedMode = false
 		return resp(201, WithRef(Receipt(0x4445_2000_0000_0000, nil), rr.CbReceiptReference))
 	}

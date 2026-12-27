@@ -4,7 +4,7 @@ package main
 
 // fiskaltrust wiring (ut-docs#7296, epic #7812, WP3): provider selection at
 // fiscal.sign.ask, the http_request-backed Doer and the
-// fiscal.provider.status.ask handler (ops test and recover). Germany is
+// fiscal.provider.status.ask handler (ops test, recover and start). Germany is
 // shadow/test only (ADR-0040): nothing here is a compliance claim.
 //
 // Credential rules (plugin-host-functions.md, Fiscal provider credential):
@@ -14,15 +14,17 @@ package main
 // reason codes only.
 //
 // NET GRANT (ut-docs#7838, ADR-0226 amendment H1): manifest.json grants the
-// sandbox host only as provider_permissions.fiskaltrust, never as a plain
-// net: permission. The grant is provider-scoped: core counts it only while
-// fiskaltrust is the selected provider in sandbox mode. A core older than
+// two fiskaltrust hosts only as provider_permissions.fiskaltrust, never as a
+// plain net: permission. The grant is provider-scoped: core counts each host
+// only while fiskaltrust is the selected provider in that host's environment,
+// the production host only for a live shop with the switch on, and only since
+// core 0.48.0 (min_pos_version). A core older than
 // 0.37.1 does not know the field: it refuses the marketplace-signed release
 // (its signature check re-marshals the manifest without the field) and keeps
-// the plugin version it has, so min_pos_version is 0.37.1 or higher. Only an unsigned
+// the plugin version it has. Only an unsigned
 // developer build loads there: the field is ignored, http_request refuses
 // the sandbox host (-2) and Test / sign answer not_permitted / unreachable.
-// A test pins the grant to sandboxHost; production gets no host here.
+// A test pins the grant.
 
 import (
 	"encoding/base64"
@@ -46,10 +48,7 @@ import (
 //go:wasmimport ut fiscal_credential_get
 func fiscalCredentialGet(dstPtr, dstCap uint32) int32
 
-const (
-	providerFiskaltrust = "fiskaltrust"
-	sandboxHost         = fiskaltrust.SandboxHost
-)
+const providerFiskaltrust = "fiskaltrust"
 
 // cloudCredential is the record fiscal_credential_get returns. Its String
 // forms never print the token.
@@ -141,11 +140,13 @@ func (ftLogger) Logf(format string, args ...any) { logf("tax-de: "+format, args.
 
 func newFiskaltrust(rec cloudCredential, d *ftDoer) *fiskaltrust.Provider {
 	return fiskaltrust.New(fiskaltrust.Config{
-		Environment: rec.Environment,
-		CashBoxID:   rec.AccountID,
-		AccessToken: fiskaltrust.NewSecret(rec.AccessToken),
-		Logger:      ftLogger{},
-		Store:       ftStore{},
+		Environment:            rec.Environment,
+		CashBoxID:              rec.AccountID,
+		AccessToken:            fiskaltrust.NewSecret(rec.AccessToken),
+		Logger:                 ftLogger{},
+		Store:                  ftStore{},
+		AllowProductionReturns: fiskaltrust.ProductionReturnsProven,
+		AllowProductionRecords: fiskaltrust.ProductionRecordsProven,
 	}, d)
 }
 
@@ -237,8 +238,9 @@ func printStatus(s providerStatus) {
 }
 
 // handleProviderStatusAsk answers fiscal.provider.status.ask for op test
-// (an authenticated /echo) and op recover (the zero receipt). Sandbox only:
-// environments is [sandbox]; production is not supported.
+// (an authenticated /echo), op recover (the zero receipt) and op start (the
+// start receipt, after the owner confirmed it). environments names production
+// only once this build has our production PosSystemId.
 func handleProviderStatusAsk(raw []byte) {
 	var env struct {
 		Payload struct {
@@ -248,7 +250,10 @@ func handleProviderStatusAsk(raw []byte) {
 	_ = json.Unmarshal(raw, &env)
 	op := env.Payload.Op
 	envs := []string{fiskaltrust.EnvSandbox}
-	if op != "test" && op != "recover" {
+	if fiskaltrust.ProductionPosSystemID != "" {
+		envs = append(envs, fiskaltrust.EnvProduction)
+	}
+	if op != "test" && op != "recover" && op != "start" {
 		printStatus(providerStatus{Status: "failed", Step: "parse", Environments: envs})
 	}
 	rec, code := readCloudCredential()
@@ -261,14 +266,20 @@ func handleProviderStatusAsk(raw []byte) {
 	d := &ftDoer{}
 	p := newFiskaltrust(rec, d)
 	host := ""
-	if rec.Environment == fiskaltrust.EnvSandbox {
-		host = sandboxHost // reported only when it is the sandbox host
+	switch rec.Environment {
+	case fiskaltrust.EnvSandbox:
+		host = fiskaltrust.SandboxHost
+	case fiskaltrust.EnvProduction:
+		host = fiskaltrust.ProductionHost
 	}
 	var res tseprovider.Result
 	echoStatus := 0
-	if op == "recover" {
+	switch op {
+	case "recover":
 		res = p.ZeroReceipt("recover-"+time.Now().UTC().Format(time.RFC3339), time.Now())
-	} else {
+	case "start":
+		res = p.StartQueue()
+	default:
 		_, res = p.Status()
 		echoStatus = d.lastStatus
 		if res.Kind == tseprovider.KindOK && rec.Environment == fiskaltrust.EnvSandbox {

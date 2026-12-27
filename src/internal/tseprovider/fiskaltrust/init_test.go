@@ -174,10 +174,10 @@ func TestInit_ProductionNeverCallsInit(t *testing.T) {
 		stub.SetOutOfService(true)
 		p := fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox,
 			AccessToken: fiskaltrust.NewSecret(testToken), AllowProductionInit: allow}, stub)
-		if _, res := p.Finish(sale()); res.Kind != tseprovider.KindNotSupported {
+		if _, res := p.Finish(sale()); res.Kind != tseprovider.KindUnreachable {
 			t.Errorf("allow=%v finish: %+v", allow, res)
 		}
-		if res := p.Register(); res.Kind != tseprovider.KindNotSupported || res.Reason != "ft_no_possystem_id" {
+		if res := p.Register(); res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_no_possystem_id" {
 			t.Errorf("allow=%v register: %+v", allow, res)
 		}
 		if len(stub.Requests()) != 0 {

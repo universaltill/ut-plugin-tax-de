@@ -20,16 +20,17 @@ type Config struct {
 	// AllowProductionReturns opens returns in production. Off until a sandbox
 	// run has proven their format: a wrong signature cannot be taken back.
 	AllowProductionReturns bool
-	Environment            string // EnvSandbox; EnvProduction is NotSupported until a production PosSystemId exists
+	// AllowProductionRecords does the same for closed days and cash movements.
+	AllowProductionRecords bool
+	Environment            string // EnvSandbox or EnvProduction
 	CashBoxID              string
 	AccessToken            Secret // build with NewSecret
 	PosSystemID            string // optional override; default per environment
 	Logger                 Logger // optional
 	Store                  Store  // optional; in-memory when nil
-	// AllowProductionInit is the explicit owner-confirmation switch for ever
-	// sending an initial-operation receipt to a production queue. Default
-	// false. Production is still NotSupported in precheck (no production
-	// PosSystemId), so today this flag can only ever keep the path closed.
+	// AllowProductionInit lets Finish and Register start a production queue.
+	// The plugin never sets it: only StartQueue, after the owner confirmed on
+	// screen, starts one (ut-docs#8923).
 	AllowProductionInit bool
 	Now                 func() time.Time
 }
@@ -101,12 +102,15 @@ func (p *Provider) precheck() (base, posSystem string, bad tseprovider.Result, f
 	case EnvSandbox:
 		base, posSystem = SandboxBaseURL, SandboxPosSystemID
 	case EnvProduction:
-		return "", "", tseprovider.Fail(tseprovider.KindNotSupported, "ft_no_possystem_id"), true
+		base, posSystem = ProductionBaseURL, ProductionPosSystemID
 	default:
 		return "", "", tseprovider.Fail(tseprovider.KindNotSupported, "ft_bad_environment"), true
 	}
 	if p.cfg.PosSystemID != "" {
 		posSystem = p.cfg.PosSystemID
+	}
+	if posSystem == "" {
+		return "", "", tseprovider.Fail(tseprovider.KindUnreachable, "ft_no_possystem_id"), true
 	}
 	if p.cfg.CashBoxID == "" || p.cfg.AccessToken.Reveal() == "" {
 		return "", "", tseprovider.Fail(tseprovider.KindUnreachable, "ft_no_credential"), true
@@ -205,8 +209,7 @@ const ResendBudget = 1300 * time.Millisecond
 
 // mayInit: an initial-operation receipt may be sent only to the sandbox (or,
 // behind the explicit AllowProductionInit switch, production) and only while
-// none reached fiskaltrust yet for this CashBox. precheck has already
-// refused production; the switch keeps the path explicit and closed.
+// none reached fiskaltrust yet for this CashBox.
 func (p *Provider) mayInit() bool {
 	switch p.cfg.Environment {
 	case EnvSandbox:
@@ -290,7 +293,7 @@ func (p *Provider) resend(sale tseprovider.Sale, base, pos string) (Outcome, boo
 }
 
 // Register sends the explicit initial-operation receipt that starts a fresh
-// cloud CashBox queue (sandbox only; production stays NotSupported). It is
+// cloud CashBox queue (sandbox only; production uses StartQueue). It is
 // idempotent: when the start receipt already reached fiskaltrust for this
 // CashBox id it answers OK without a request. The Save + Test path calls it
 // once on a fresh queue.
@@ -310,6 +313,46 @@ func (p *Provider) Register() tseprovider.Result {
 		return tseprovider.NotSupported()
 	}
 	return p.sendInit(base, pos).Result
+}
+
+// StartQueue starts the queue after the owner confirmed it (ut-docs#8923), in
+// production too. A wiped till or a second one has no note of an earlier start,
+// so it asks the queue first, with a zero receipt: only the answer "not
+// started" is followed by a start receipt. A running queue or an unclear
+// answer sends none. After a lost answer the same call is safe again: the
+// queue runs, or the identical body goes out under the same operation id.
+// A queue that was stopped for good answers like one that never started, and a
+// start receipt does not start it again (docs.fiskaltrust.eu, "Queue
+// Lifecycle", read 2026-12-26). So it is asked once more afterwards:
+// ft_queue_closed means that the shop needs a new CashBox.
+func (p *Provider) StartQueue() tseprovider.Result {
+	base, pos, bad, failed := p.precheck()
+	if failed {
+		p.logf("start", bad)
+		return bad
+	}
+	sent := InitSentKey(p.cfg.Environment, p.cfg.CashBoxID)
+	ask := func(ref string) (tseprovider.Result, bool) {
+		res, stopped := p.zeroReceipt(ref+p.cfg.Now().UTC().Format(time.RFC3339), p.cfg.Now())
+		if res.Kind == tseprovider.KindOK {
+			p.store.Set(sent, p.cfg.Now().UTC().Format(time.RFC3339))
+		}
+		return res, stopped
+	}
+	res, stopped := ask("start-check-")
+	if !stopped {
+		return res
+	}
+	if _, before := p.store.Get(sent); !before {
+		if o := p.sendInit(base, pos); !o.Reached {
+			return o.Result
+		}
+		if res, stopped = ask("started-check-"); !stopped {
+			return res
+		}
+	}
+	p.setQueueState(QueueOutOfService, "ft_queue_closed")
+	return tseprovider.Fail(tseprovider.KindUnreachable, "ft_queue_closed")
 }
 
 // setQueueState records the last known queue state and its reason code (both
@@ -351,10 +394,16 @@ func (p *Provider) QueueState() string {
 // second zero receipt (acceptable: it is not a sale). Moment zero uses the clock. It is not part of the tseprovider.Provider
 // interface (ADR-0226 H3 decides the status/recover ask that will call it).
 func (p *Provider) ZeroReceipt(ref string, moment time.Time) tseprovider.Result {
+	res, _ := p.zeroReceipt(ref, moment)
+	return res
+}
+
+// zeroReceipt also says whether the queue answered that it was not started.
+func (p *Provider) zeroReceipt(ref string, moment time.Time) (_ tseprovider.Result, stopped bool) {
 	base, pos, bad, failed := p.precheck()
 	if failed {
 		p.logf("zero", bad)
-		return bad
+		return bad, false
 	}
 	if ref == "" {
 		ref = "zero-" + p.cfg.Now().UTC().Format(time.RFC3339)
@@ -373,7 +422,7 @@ func (p *Provider) ZeroReceipt(ref string, moment time.Time) tseprovider.Result 
 	if merr != nil {
 		r := tseprovider.Fail(tseprovider.KindUnreachable, "ft_unmapped_sale")
 		p.logf("zero", r)
-		return r
+		return r, false
 	}
 	resp, derr := p.call(base, pos, PathSign, opID, body)
 	o := MapZero(resp.Status, resp.Body, derr, ref)
@@ -382,7 +431,7 @@ func (p *Provider) ZeroReceipt(ref string, moment time.Time) tseprovider.Result 
 		p.store.Delete(FailedModeKey)
 	}
 	p.logf("zero", o.Result)
-	return o.Result
+	return o.Result, o.QueueStopped
 }
 
 const echoText = "universal-till health check"

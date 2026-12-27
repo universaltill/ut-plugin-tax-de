@@ -10,6 +10,7 @@ package wasmrun_test
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -473,8 +474,10 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	// the field is used below this minimum.
 	// Since 0.16.6 the minimum is higher: 0.47.0, the till release that
 	// charges the takeaway rate of a tax code (coordinator, 2026-12-26).
-	if m.MinPOS != "0.47.0" {
-		t.Errorf("min_pos_version = %s, want 0.47.0", m.MinPOS)
+	// Since 0.20.0 it is 0.48.0, the first core that opens the production host
+	// only for a live shop with the switch on (ut-docs#8920).
+	if m.MinPOS != "0.48.0" {
+		t.Errorf("min_pos_version = %s, want 0.48.0", m.MinPOS)
 	}
 	hasHook, hasPerm := false, false
 	for _, h := range m.Hooks {
@@ -583,5 +586,39 @@ func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 	}
 	if out, h := run(t, wasm, configuredHost(scriptedFiskaly(t)), closed); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
 		t.Errorf("no fiskaltrust account: %q", out)
+	}
+}
+
+// Op start (contract 1.23.0): one start receipt for a queue that never ran,
+// none for one that runs, none without a production PosSystemId.
+func TestStatusAsk_Start(t *testing.T) {
+	wasm := buildWasm(t)
+	ask := strings.Replace(statusTest, `"test"`, `"start"`, 1)
+	starts := func(s *ftstub.Stub) (n int) {
+		for _, r := range s.Requests() {
+			if strings.Contains(string(r.Body), strconv.FormatUint(fiskaltrust.ReceiptCaseInitialOperation, 10)) {
+				n++
+			}
+		}
+		return n
+	}
+	for _, stopped := range []bool{true, false} {
+		stub := ftstub.New(ftBox, ftToken)
+		stub.SetOutOfService(stopped)
+		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ask)
+		want := 0
+		if stopped {
+			want = 1
+		}
+		if got := decodeAnswer(t, out); got["status"] != "ok" || starts(stub) != want {
+			t.Errorf("stopped=%v: %q, %d start receipts, want %d", stopped, out, starts(stub), want)
+		}
+		if strings.Contains(out+logsAndStorage(h), ftToken) {
+			t.Error("token leaked")
+		}
+	}
+	stub := ftstub.New(ftBox, ftToken)
+	if out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), ask); decodeAnswer(t, out)["status"] != "failed" || len(stub.Requests()) != 0 {
+		t.Errorf("production: %q, %d requests", out, len(stub.Requests()))
 	}
 }

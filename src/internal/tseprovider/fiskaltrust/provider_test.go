@@ -545,22 +545,22 @@ func TestNoCredential_NothingSent(t *testing.T) {
 	}
 }
 
-func TestProductionEnvironment_NotSupportedAndNothingSent(t *testing.T) {
+func TestProductionEnvironment_NothingSent(t *testing.T) {
 	for _, env := range []string{fiskaltrust.EnvProduction, "staging", ""} {
 		stub := ftstub.New(testBox, testToken)
 		p := fiskaltrust.New(fiskaltrust.Config{Environment: env, CashBoxID: testBox, AccessToken: fiskaltrust.NewSecret(testToken)}, stub)
 		ev, res := p.Finish(sale())
-		want := "ft_no_possystem_id"
+		want, kind := "ft_no_possystem_id", tseprovider.KindUnreachable
 		if env != fiskaltrust.EnvProduction {
-			want = "ft_bad_environment"
+			want, kind = "ft_bad_environment", tseprovider.KindNotSupported
 		}
-		if res.Kind != tseprovider.KindNotSupported || res.Reason != want || ev != (tseprovider.Evidence{}) {
+		if res.Kind != kind || res.Reason != want || ev != (tseprovider.Evidence{}) {
 			t.Errorf("%q finish: %+v %+v", env, ev, res)
 		}
-		if _, res := p.Status(); res.Kind != tseprovider.KindNotSupported {
+		if _, res := p.Status(); res.Kind != kind {
 			t.Errorf("%q status: %+v", env, res)
 		}
-		if res := p.ZeroReceipt("Z", fixedNow); res.Kind != tseprovider.KindNotSupported {
+		if res := p.ZeroReceipt("Z", fixedNow); res.Kind != kind {
 			t.Errorf("%q zero: %+v", env, res)
 		}
 		if len(stub.Requests()) != 0 {
