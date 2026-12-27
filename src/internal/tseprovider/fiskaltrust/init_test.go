@@ -2,7 +2,6 @@ package fiskaltrust_test
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -170,19 +169,19 @@ func TestInit_NeverSentForHealthySignOrOtherFailures(t *testing.T) {
 }
 
 func TestInit_ProductionNeverCallsInit(t *testing.T) {
-	stub := ftstub.New(testBox, testToken)
-	stub.SetOutOfService(true)
-	p := fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox,
-		AccessToken: fiskaltrust.NewSecret(testToken)}, stub)
-	if _, res := p.Finish(sale()); res.Kind != tseprovider.KindUnreachable {
-		t.Errorf("finish: %+v", res)
-	}
-	if res := p.Register(); res.Kind == tseprovider.KindOK {
-		t.Errorf("register: %+v", res)
-	}
-	for _, r := range stub.Requests() {
-		if strings.Contains(string(r.Body), strconv.FormatUint(fiskaltrust.ReceiptCaseInitialOperation, 10)) {
-			t.Error("a start receipt went out that nobody confirmed")
+	for _, allow := range []bool{false, true} {
+		stub := ftstub.New(testBox, testToken)
+		stub.SetOutOfService(true)
+		p := fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox,
+			AccessToken: fiskaltrust.NewSecret(testToken), AllowProductionInit: allow}, stub)
+		if _, res := p.Finish(sale()); res.Kind != tseprovider.KindUnreachable {
+			t.Errorf("allow=%v finish: %+v", allow, res)
+		}
+		if res := p.Register(); res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_no_possystem_id" {
+			t.Errorf("allow=%v register: %+v", allow, res)
+		}
+		if len(stub.Requests()) != 0 {
+			t.Errorf("allow=%v: production sent %d requests", allow, len(stub.Requests()))
 		}
 	}
 }

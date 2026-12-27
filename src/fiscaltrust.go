@@ -182,7 +182,7 @@ func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
 			LogTime:            ev.LogTime,
 			Signature:          ev.Signature,
 			SignatureAlgorithm: ev.SignatureAlgorithm,
-		}).WithReceiptQR(ev.QRCodeData).JSON()))
+		}).WithReceiptQR(ev.QRCodeData).WithRegisterSerial().JSON()))
 	case tseprovider.KindCannotSign:
 		fmt.Print(string(fiscalsign.CannotSign().JSON()))
 	default:
@@ -217,7 +217,7 @@ func statusStep(reason string, d *ftDoer) string {
 	case "ft_no_credential", "ft_bad_credential":
 		return "no_credential"
 	case "ft_no_possystem_id", "ft_bad_environment":
-		return "not_permitted"
+		return "not_permitted" // production is not supported until a production PosSystemId exists
 	case "ft_auth":
 		return "auth"
 	case "ft_transport":

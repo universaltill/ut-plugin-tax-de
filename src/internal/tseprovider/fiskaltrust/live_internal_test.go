@@ -78,24 +78,20 @@ func liveProvider(q *queueDoer, st Store, posID string) *Provider {
 		Now: func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) }}, q)
 }
 
-func TestLive_EachEnvironmentSendsItsOwnPosSystemID(t *testing.T) {
-	// Written out here: the ids of the two registrations in the portals.
-	for env, want := range map[string][2]string{
-		EnvSandbox:    {"possystem-api-sandbox.fiskaltrust.eu", "8071b55d-9487-4402-8d17-c07516de3037"},
-		EnvProduction: {"possystem-api.fiskaltrust.eu", "9051d1ed-2a01-4b70-97d0-b2ee897b6f36"},
-	} {
-		q := &queueDoer{}
-		p := New(Config{Environment: env, CashBoxID: liveBox, AccessToken: NewSecret("made-up")}, q)
-		p.Status()
-		p.ZeroReceipt("z", time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC))
-		if len(q.reqs) != 2 {
-			t.Fatalf("%s: %d requests", env, len(q.reqs))
-		}
-		for _, r := range q.reqs {
-			if !strings.HasPrefix(r.URL, "https://"+want[0]+"/") || r.Header[HeaderPosSystemID] != want[1] {
-				t.Errorf("%s: %s with id %s", env, r.URL, r.Header[HeaderPosSystemID])
-			}
-		}
+func TestLive_NothingIsSentWithoutOurPosSystemID(t *testing.T) {
+	if ProductionPosSystemID != "" {
+		t.Fatal("the production PosSystemId is set: check the go-live list in the README first")
+	}
+	q := &queueDoer{}
+	p := liveProvider(q, NewMemStore(), "")
+	if _, res := p.Status(); res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_no_possystem_id" {
+		t.Errorf("status %+v", res)
+	}
+	if res := p.StartQueue(); res.Kind != tseprovider.KindUnreachable {
+		t.Errorf("start %+v", res)
+	}
+	if len(q.reqs) != 0 {
+		t.Errorf("%d requests", len(q.reqs))
 	}
 }
 

@@ -296,6 +296,19 @@ func (r Response) WithReceiptQR(payload string) Response {
 	return r
 }
 
+// WithRegisterSerial prints the serial number of the recording system as text
+// too (KassenSichV section 6 number 6); it is the second field of the DSFinV-K
+// QR payload. A no-op when there is no such payload.
+func (r Response) WithRegisterSerial() Response {
+	if r.Receipt == nil {
+		return r
+	}
+	if f := strings.Split(r.Receipt.QRPayload, ";"); len(f) > 2 && f[0] == "V0" && strings.TrimSpace(f[1]) != "" {
+		r.Receipt.Lines = append(r.Receipt.Lines, "Seriennummer der Kasse: "+strings.TrimSpace(f[1]))
+	}
+	return r
+}
+
 // JSON renders the response for stdout. Marshalling cannot fail for this
 // shape, so errors are impossible by construction rather than swallowed.
 func (r Response) JSON() []byte {

@@ -203,23 +203,15 @@ func TestWP3_FiskaltrustSignFailuresAnswerUnreachable(t *testing.T) {
 	}
 }
 
-func TestWP3_EachEnvironmentHasItsOwnHostAndPosSystemID(t *testing.T) {
+func TestWP3_FiskaltrustProductionIsNotSupportedAndSendsNothing(t *testing.T) {
 	wasm := buildWasm(t)
-	for env, want := range map[string][2]string{
-		"sandbox":    {"https://possystem-api-sandbox.fiskaltrust.eu/", "8071b55d-9487-4402-8d17-c07516de3037"},
-		"production": {"https://possystem-api.fiskaltrust.eu/", "9051d1ed-2a01-4b70-97d0-b2ee897b6f36"},
-	} {
-		for _, ev := range []string{signAskEvent, statusTest} { // answered by the fake service, no network
-			_, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord(env)), ev)
-			if len(h.calls) == 0 {
-				t.Errorf("%s: no request", env)
-			}
-			for _, c := range h.calls {
-				if !strings.HasPrefix(c.URL, want[0]) || c.Headers[fiskaltrust.HeaderPosSystemID] != want[1] {
-					t.Errorf("%s: %s with id %s", env, c.URL, c.Headers[fiskaltrust.HeaderPosSystemID])
-				}
-			}
-		}
+	stub := ftstub.New(ftBox, ftToken)
+	out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), signAskEvent)
+	if got := decodeAnswer(t, out); got["status"] != "unreachable" {
+		t.Errorf("status = %v", got["status"])
+	}
+	if n := len(stub.Requests()); n != 0 {
+		t.Errorf("%d requests for production, want 0 (ft_no_possystem_id)", n)
 	}
 }
 
@@ -249,8 +241,8 @@ func TestWP3_StatusTestOK(t *testing.T) {
 	if got["host"] != "possystem-api-sandbox.fiskaltrust.eu" {
 		t.Errorf("host = %v", got["host"])
 	}
-	if envs, _ := got["environments"].([]any); len(envs) != 2 || envs[0] != "sandbox" || envs[1] != "production" {
-		t.Errorf("environments = %v, want sandbox and production", got["environments"])
+	if envs, _ := got["environments"].([]any); len(envs) != 1 || envs[0] != "sandbox" {
+		t.Errorf("environments = %v, want [sandbox] only", got["environments"])
 	}
 	if got["http_status"] != float64(200) {
 		t.Errorf("http_status = %v", got["http_status"])
@@ -344,6 +336,7 @@ func TestWP3_StatusTestSteps(t *testing.T) {
 			h.respond = func(httpCall) (int, string, bool) { return 200, `{"Message":"other"}`, true }
 		}},
 		{"parse_not_json", "parse", 200, func(h *stubHost) { h.respond = func(httpCall) (int, string, bool) { return 200, `<html>`, true } }},
+		{"production_not_supported", "not_permitted", 0, func(h *stubHost) { h.credJSON = ftRecord("production") }},
 	}
 	for _, c := range cases {
 		h := ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox"))
@@ -356,7 +349,7 @@ func TestWP3_StatusTestSteps(t *testing.T) {
 		if c.httpStatus != 0 && got["http_status"] != c.httpStatus {
 			t.Errorf("%s: http_status = %v, want %v", c.name, got["http_status"], c.httpStatus)
 		}
-		if envs, _ := got["environments"].([]any); len(envs) != 2 || envs[0] != "sandbox" || envs[1] != "production" {
+		if envs, _ := got["environments"].([]any); len(envs) != 1 || envs[0] != "sandbox" {
 			t.Errorf("%s: environments = %v", c.name, got["environments"])
 		}
 		if strings.Contains(out, ftToken) || strings.Contains(logsAndStorage(h), ftToken) {
@@ -481,8 +474,8 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	// the field is used below this minimum.
 	// Since 0.16.6 the minimum is higher: 0.47.0, the till release that
 	// charges the takeaway rate of a tax code (coordinator, 2026-12-26).
-	// 0.47.0 must also hold ut-docs#8920, which opens the production host only
-	// for a live shop with the switch on. Check that before a release.
+	// Since 0.20.0 it is 0.47.0, the first core that opens the production host
+	// only for a live shop with the switch on (ut-docs#8920).
 	if m.MinPOS != "0.47.0" {
 		t.Errorf("min_pos_version = %s, want 0.47.0", m.MinPOS)
 	}
@@ -599,7 +592,7 @@ func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 }
 
 // Op start (contract 1.23.0): one start receipt for a queue that never ran,
-// none for one that runs, in both environments.
+// none for one that runs, none without a production PosSystemId.
 func TestStatusAsk_Start(t *testing.T) {
 	wasm := buildWasm(t)
 	ask := strings.Replace(statusTest, `"test"`, `"start"`, 1)
@@ -627,8 +620,7 @@ func TestStatusAsk_Start(t *testing.T) {
 		}
 	}
 	stub := ftstub.New(ftBox, ftToken)
-	stub.SetOutOfService(true)
-	if out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), ask); decodeAnswer(t, out)["status"] != "ok" || starts(stub) != 1 {
-		t.Errorf("production: %q, %d start receipts", out, starts(stub))
+	if out, _ := run(t, wasm, ftHost(stub, ftRecord("production")), ask); decodeAnswer(t, out)["status"] != "failed" || len(stub.Requests()) != 0 {
+		t.Errorf("production: %q, %d requests", out, len(stub.Requests()))
 	}
 }
