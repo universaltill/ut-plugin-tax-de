@@ -519,8 +519,10 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	// charges the takeaway rate of a tax code (coordinator, 2026-12-26).
 	// Since 0.20.0 it is 0.47.0, the first core that opens the production host
 	// only for a live shop with the switch on (ut-docs#8920).
-	if m.MinPOS != "0.47.0" {
-		t.Errorf("min_pos_version = %s, want 0.47.0", m.MinPOS)
+	// Since 0.21.0 it is 0.48.0, the first core that opens the hosts of the
+	// export files (ut-docs#8977).
+	if m.MinPOS != "0.48.0" {
+		t.Errorf("min_pos_version = %s, want 0.48.0", m.MinPOS)
 	}
 	hasHook, hasPerm := false, false
 	for _, h := range m.Hooks {
@@ -636,6 +638,33 @@ func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 		t.Errorf("deposit refund in production: %q with %d calls", out, len(h.calls))
 	}
 	if out, h := run(t, wasm, configuredHost(scriptedFiskaly(t)), closed); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
+		t.Errorf("no fiskaltrust account: %q", out)
+	}
+}
+
+// Contract 1.31.0 (ut-docs#8977): the plugin says how an export file is
+// downloaded and calls nothing itself. The token is in the answer, which the
+// till needs, and nowhere else.
+func TestFiskaltrustExportAsk(t *testing.T) {
+	const ask = `{"type":"fiscal.export.ask","payload":{"export":"closing","from":"2026-12-26T21:00:00Z","to":"2026-12-27T21:00:00Z"}}`
+	wasm := buildWasm(t)
+	for env, host := range map[string]string{"sandbox": "https://cloudcashbox-sandbox.fiskaltrust.de/", "production": "https://cloudcashbox.fiskaltrust.de/"} {
+		out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord(env)), ask)
+		got := decodeAnswer(t, out)
+		req, _ := got["request"].(map[string]any)
+		head, _ := req["headers"].(map[string]any)
+		url, _ := req["url"].(string)
+		if got["status"] != "ready" || req["method"] != "POST" || !strings.HasPrefix(url, host) || head["cashboxid"] != ftBox || head["accesstoken"] != ftToken {
+			t.Errorf("%s: wrong answer (status %v, url %s)", env, got["status"], url)
+		}
+		if len(h.calls) != 0 || strings.Contains(url+logsAndStorage(h), ftToken) {
+			t.Errorf("%s: %d calls, or the token leaked", env, len(h.calls))
+		}
+	}
+	if out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox")), strings.Replace(ask, "closing", "other", 1)); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
+		t.Errorf("unknown export: %q", out)
+	}
+	if out, _ := run(t, wasm, configuredHost(scriptedFiskaly(t)), ask); decodeAnswer(t, out)["status"] != "not-supported" {
 		t.Errorf("no fiskaltrust account: %q", out)
 	}
 }

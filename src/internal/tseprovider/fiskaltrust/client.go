@@ -77,13 +77,18 @@ const (
 	EnvProduction = "production"
 )
 
-// The two hosts the manifest grants, only as provider_permissions.fiskaltrust
+// The hosts the manifest grants, only as provider_permissions.fiskaltrust
 // (ut-docs#7838, #8920). The till opens one at a time: the sandbox host in
 // environment sandbox, the production host in environment production for a
 // live shop with the switch on.
 const (
 	SandboxHost    = "possystem-api-sandbox.fiskaltrust.eu"
 	ProductionHost = "possystem-api.fiskaltrust.eu"
+
+	// The hosts that give out the export files (journal.go), opened by the till
+	// under the same rule.
+	SandboxExportHost    = "cloudcashbox-sandbox.fiskaltrust.de"
+	ProductionExportHost = "cloudcashbox.fiskaltrust.de"
 )
 
 // SandboxPosSystemID is our sandbox PosSystemId (not a secret). The zero uuid
