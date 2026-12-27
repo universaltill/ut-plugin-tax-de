@@ -91,12 +91,13 @@ const (
 const SandboxPosSystemID = "8071b55d-9487-4402-8d17-c07516de3037"
 
 // Go-live values (ut-docs#8921), one place. ProductionPosSystemID is the id
-// fiskaltrust issues to us as PosCreator (not a secret). Empty: production
-// sends nothing and answers unreachable (ft_no_possystem_id). The two others
+// of our registration in the live portal, made on 2026-12-27 for software major
+// version 0 (not a secret); fiskaltrust wants it fixed in the software. Our own
+// tests and tills never call the live address. The two others
 // open a receipt type in production, each only after a sandbox run has proven
 // its format: a wrong signature cannot be taken back.
 const (
-	ProductionPosSystemID   = ""
+	ProductionPosSystemID   = "9051d1ed-2a01-4b70-97d0-b2ee897b6f36"
 	ProductionReturnsProven = false
 	ProductionRecordsProven = false
 )

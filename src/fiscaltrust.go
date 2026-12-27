@@ -18,7 +18,7 @@ package main
 // plain net: permission. The grant is provider-scoped: core counts each host
 // only while fiskaltrust is the selected provider in that host's environment,
 // the production host only for a live shop with the switch on, and only since
-// core 0.48.0 (min_pos_version). A core older than
+// core 0.47.0 (min_pos_version). A core older than
 // 0.37.1 does not know the field: it refuses the marketplace-signed release
 // (its signature check re-marshals the manifest without the field) and keeps
 // the plugin version it has. Only an unsigned
@@ -215,7 +215,7 @@ func statusStep(reason string, d *ftDoer) string {
 	case "ft_no_credential", "ft_bad_credential":
 		return "no_credential"
 	case "ft_no_possystem_id", "ft_bad_environment":
-		return "not_permitted" // production is not supported until a production PosSystemId exists
+		return "not_permitted"
 	case "ft_auth":
 		return "auth"
 	case "ft_transport":

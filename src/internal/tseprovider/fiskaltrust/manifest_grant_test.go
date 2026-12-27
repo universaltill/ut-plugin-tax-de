@@ -33,7 +33,7 @@ func TestManifestFiskaltrustGrantIsProviderScoped(t *testing.T) {
 			t.Errorf("plain permission %q", p)
 		}
 	}
-	if m.MinPOSVersion != "0.48.0" {
+	if m.MinPOSVersion != "0.47.0" {
 		t.Errorf("min_pos_version %q: an older till refuses the production host", m.MinPOSVersion)
 	}
 	if SandboxBaseURL != "https://"+SandboxHost+"/v2" || ProductionBaseURL != "https://"+ProductionHost+"/v2" {
