@@ -519,7 +519,7 @@ func TestWP3_ManifestWiring(t *testing.T) {
 	// charges the takeaway rate of a tax code (coordinator, 2026-12-26).
 	// Since 0.20.0 it is 0.47.0, the first core that opens the production host
 	// only for a live shop with the switch on (ut-docs#8920).
-	// Since 0.21.0 it is 0.48.0, the first core that opens the hosts of the
+	// Since 0.22.0 it is 0.48.0, the first core that opens the hosts of the
 	// export files (ut-docs#8977).
 	if m.MinPOS != "0.48.0" {
 		t.Errorf("min_pos_version = %s, want 0.48.0", m.MinPOS)
