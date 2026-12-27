@@ -2,10 +2,9 @@
 // provider-neutral tseprovider.Provider contract (ut-docs#7296, epic #7812,
 // ADR-0226 D3). It speaks the fiskaltrust PosSystem API v2 (/echo, /sign).
 //
-// STATUS: stub-tested only (ftstub, derived from the swagger). Wired into
-// src/main.go (src/fiscaltrust.go), no sandbox run yet, no compliance claim. Germany is shadow/test
-// only (ADR-0040): nothing here is a statement that a fiskaltrust-signed
-// receipt satisfies KassenSichV.
+// STATUS: proven in the sandbox (exports of 2026-12-27), never called in
+// production. No compliance claim: nothing here is a statement that a
+// fiskaltrust-signed receipt satisfies KassenSichV.
 //
 // Rules this package keeps:
 //   - the access token is only ever put in the x-cashbox-accesstoken header;

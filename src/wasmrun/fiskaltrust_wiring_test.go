@@ -227,6 +227,38 @@ func onlyProduction(t *testing.T, stub *ftstub.Stub) {
 	}
 }
 
+// A return that takes back the sale of a voucher would show as a redemption in
+// the export: nothing is sent, also when it has no lines.
+func TestFiskaltrustNoReturnOfASoldVoucher(t *testing.T) {
+	wasm := buildWasm(t)
+	for _, env := range []string{"sandbox", "production"} {
+		stub := ftstub.New(ftBox, ftToken)
+		ev := `{"type":"fiscal.sign.ask","payload":{"sale_id":"r1","sale_type":"return","currency":"EUR","total":1000,"tendered_at":"2026-08-19T10:31:02Z",
+	"payments":[{"method":"cash","amount":1000}],"vat_breakdown":[],"voucher_issues":[{"purpose":"multi_purpose","amount":1000}]}}`
+		out, _ := run(t, wasm, ftHost(stub, ftRecord(env)), ev)
+		if got := decodeAnswer(t, out); got["status"] != "cannot-sign" || len(stub.Requests()) != 0 {
+			t.Errorf("%s: %q, %d requests", env, out, len(stub.Requests()))
+		}
+	}
+}
+
+// A tip that the business keeps is in no sandbox export yet, so production
+// gets none. A tip to the staff is proven and goes out.
+func TestFiskaltrustBusinessTipStaysInTheSandbox(t *testing.T) {
+	wasm := buildWasm(t)
+	for _, c := range []struct {
+		env, recipient, want string
+	}{{"production", "business", "cannot-sign"}, {"production", "employee", "approved"}, {"sandbox", "business", "approved"}} {
+		stub := ftstub.New(ftBox, ftToken)
+		ev := `{"type":"fiscal.sign.ask","payload":{"sale_id":"s1","currency":"EUR","total":1190,"tendered_at":"2026-08-19T10:31:02Z",
+	"payments":[{"method":"card","amount":1290,"tip_amount":100,"tip_recipient":"` + c.recipient + `"}],"vat_breakdown":[{"rate_bp":1900,"net":1000,"tax":190}]}}`
+		out, _ := run(t, wasm, ftHost(stub, ftRecord(c.env)), ev)
+		if got := decodeAnswer(t, out); got["status"] != c.want || (len(stub.Requests()) > 0) != (c.want == "approved") {
+			t.Errorf("%+v: %q, %d requests", c, out, len(stub.Requests()))
+		}
+	}
+}
+
 // An unbalanced receipt is refused before anything is sent, as on the fiskaly path.
 func TestWP3_FiskaltrustRefusesUnbalancedReceipt(t *testing.T) {
 	wasm := buildWasm(t)

@@ -4,8 +4,9 @@ package main
 
 // fiskaltrust wiring (ut-docs#7296, epic #7812, WP3): provider selection at
 // fiscal.sign.ask, the http_request-backed Doer and the
-// fiscal.provider.status.ask handler (ops test, recover and start). Germany is
-// shadow/test only (ADR-0040): nothing here is a compliance claim.
+// fiscal.provider.status.ask handler (ops test, recover and start).
+// Sandbox and, since v0.20.0, production; which shop signs for real is the
+// till's decision (ADR-0226). Nothing here is a compliance claim.
 //
 // Credential rules (plugin-host-functions.md, Fiscal provider credential):
 // the record is read once per dispatch with fiscal_credential_get and kept in
@@ -32,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/universaltill/ut-plugin-tax-de/src/fiscalsign"
@@ -151,7 +153,14 @@ func newFiskaltrust(rec cloudCredential, d *ftDoer) *fiskaltrust.Provider {
 }
 
 // fiskaltrustSale is req as the provider takes it.
+//
+// A return never takes back the sale of a voucher: the German export would show
+// it as a redemption (sandbox run of 2026-12-27). The till asks for no such
+// return.
 func fiskaltrustSale(req fiscalsign.Request) (tseprovider.Sale, error) {
+	if req.IsReturn() && len(req.VoucherIssues) > 0 {
+		return tseprovider.Sale{}, errors.New("return with a voucher that was sold")
+	}
 	receipt, err := fiscalsign.BuildReceipt(req, fiscalsign.Options{BusinessTip: businessTipTreatment()})
 	if err != nil {
 		return tseprovider.Sale{}, err
@@ -170,13 +179,24 @@ func fiskaltrustSale(req fiscalsign.Request) (tseprovider.Sale, error) {
 	}, nil
 }
 
+// hasBusinessTip: a tip that the business keeps. No sandbox export shows one
+// yet, and the till makes none while this add-on answers charge.policy.ask.
+func hasBusinessTip(req fiscalsign.Request) bool {
+	return slices.ContainsFunc(req.Payments, func(p fiscalsign.Payment) bool {
+		return p.TipAmount != 0 && p.TipRecipient == fiscalsign.TipRecipientBusiness
+	})
+}
+
 // handleFiskaltrustSign answers fiscal.sign.ask for a shop whose active
 // provider is fiskaltrust. The receipt is built (and refused if unbalanced)
 // exactly as on the fiskaly path; failures are unreachable, never fabricated.
 func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
 	sale, err := fiskaltrustSale(req)
+	if err == nil && rec.Environment != fiskaltrust.EnvSandbox && hasBusinessTip(req) {
+		err = errors.New("tip to the business is not open in production")
+	}
 	if err != nil {
-		logf("tax-de: fiscal.sign.ask: REFUSING to sign sale %s (receipt does not reconcile). Answering cannot-sign.", req.SaleID)
+		logf("tax-de: fiscal.sign.ask: REFUSING to sign sale %s (%v). Answering cannot-sign.", req.SaleID, err)
 		fmt.Print(string(fiscalsign.CannotSign().JSON()))
 		os.Exit(0)
 	}
@@ -226,7 +246,7 @@ func statusStep(reason string, d *ftDoer) string {
 	case "ft_no_credential", "ft_bad_credential":
 		return "no_credential"
 	case "ft_no_possystem_id", "ft_bad_environment":
-		return "not_permitted" // production is not supported until a production PosSystemId exists
+		return "not_permitted"
 	case "ft_auth":
 		return "auth"
 	case "ft_transport":

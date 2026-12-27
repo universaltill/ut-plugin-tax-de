@@ -25,22 +25,6 @@ func TestBuildSale_ProductionReturnSwitch(t *testing.T) {
 	}
 }
 
-// A voucher that is taken back shows as a redemption in the export, so
-// production gets no return with one.
-func TestBuildSale_NoVoucherReturnInProduction(t *testing.T) {
-	for _, kind := range []fiscalsign.ItemKind{fiscalsign.ItemGiftVoucher, fiscalsign.ItemVoucher, fiscalsign.ItemArticle} {
-		s := tseprovider.Sale{SaleID: "r-1", SaleType: "return", Moment: time.Now(),
-			VAT: []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "1.00"}}, Payments: []fiscalsign.PaymentAmount{{PaymentType: "CASH", Amount: "1.00"}},
-			Items: []fiscalsign.Item{{Kind: kind, Name: "x", Quantity: "1", Amount: 100, VATRate: "NORMAL"}}}
-		for env, sent := range map[string]bool{EnvSandbox: true, EnvProduction: kind == fiscalsign.ItemArticle} {
-			p := &Provider{cfg: Config{Environment: env, AllowProductionReturns: true}}
-			if _, err := p.buildSale(s, "op"); (err == nil) != sent {
-				t.Errorf("%s in %s: err = %v", kind, env, err)
-			}
-		}
-	}
-}
-
 // The German export gives an amount the sign of its quantity. A discount that
 // comes back with its article is an amount in the other direction, so its
 // quantity must be too: sandbox run of 2026-12-27, where 1.03 was signed as 1.37.
