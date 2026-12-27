@@ -42,6 +42,7 @@ type Provider struct {
 	store        Store
 	lastWarning  string // from the last sign-type call; "" = none
 	credRejected bool
+	kept         []KeptReceipt
 }
 
 var _ tseprovider.Provider = (*Provider)(nil)
@@ -255,6 +256,7 @@ func (p *Provider) sendInit(base, pos string) Outcome {
 	}
 	resp, derr := p.call(base, pos, PathSign, initOperationID(p.cfg.CashBoxID, moment), body)
 	o := MapInit(resp.Status, resp.Body, derr, ref)
+	p.keep(KeptStart, ref, resp.Body, o)
 	if o.Reached {
 		p.store.Set(InitSentKey(p.cfg.Environment, p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
 	}
@@ -427,6 +429,7 @@ func (p *Provider) zeroReceipt(ref string, moment time.Time) (_ tseprovider.Resu
 	resp, derr := p.call(base, pos, PathSign, opID, body)
 	o := MapZero(resp.Status, resp.Body, derr, ref)
 	p.noteSign(o)
+	p.keep(KeptCheck, ref, resp.Body, o)
 	if o.Result.Kind == tseprovider.KindOK {
 		p.store.Delete(FailedModeKey)
 	}

@@ -207,6 +207,8 @@ type providerStatus struct {
 	QueueState string `json:"queue_state,omitempty"`
 	// QueueReason is why it is out of service: a neutral reason code.
 	QueueReason string `json:"queue_reason,omitempty"`
+	// Receipts are the accepted receipts of this ask, for the till to keep.
+	Receipts []fiskaltrust.KeptReceipt `json:"receipts,omitempty"`
 }
 
 // statusStep maps an adapter reason code to a contract step code.
@@ -292,7 +294,7 @@ func handleProviderStatusAsk(raw []byte) {
 		}
 	}
 	_, failedMode := ftStore{}.Get(fiskaltrust.FailedModeKey)
-	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode, QueueState: p.QueueState(), QueueReason: p.QueueReason()}
+	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode, QueueState: p.QueueState(), QueueReason: p.QueueReason(), Receipts: p.Kept()}
 	if res.Kind != tseprovider.KindOK {
 		out.Status, out.Step = "failed", statusStep(res.Reason, d)
 	}
@@ -313,8 +315,13 @@ func handleRecordAsk(raw []byte) {
 			RateBP int       `json:"tax_rate_bp"`
 		} `json:"payload"`
 	}
+	var kept []fiskaltrust.KeptReceipt
 	answer := func(status string) {
-		fmt.Print(string(mustJSON(map[string]string{"status": status})))
+		out := map[string]any{"status": status}
+		if len(kept) > 0 {
+			out["receipts"] = kept
+		}
+		fmt.Print(string(mustJSON(out)))
 		os.Exit(0)
 	}
 	rec, code := readCloudCredential()
@@ -324,9 +331,11 @@ func handleRecordAsk(raw []byte) {
 	if json.Unmarshal(raw, &env) != nil {
 		answer("unreachable")
 	}
-	res := newFiskaltrust(rec, &ftDoer{}).Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP})
+	p := newFiskaltrust(rec, &ftDoer{})
+	res := p.Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP})
 	if res.Kind != tseprovider.KindOK {
 		answer("unreachable")
 	}
+	kept = p.Kept()
 	answer("recorded")
 }

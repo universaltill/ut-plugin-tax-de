@@ -571,6 +571,8 @@ func TestWP3_FiskaltrustRecordAsk(t *testing.T) {
 		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), ev)
 		if got := decodeAnswer(t, out); got["status"] != "recorded" {
 			t.Fatalf("answer %q, logs %v", out, h.logs)
+		} else if l, _ := got["receipts"].([]any); len(l) != 1 {
+			t.Errorf("no signed receipt handed over: %q", out)
 		}
 		var body struct {
 			Case uint64 `json:"ftReceiptCase"`

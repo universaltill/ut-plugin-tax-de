@@ -112,6 +112,7 @@ func (p *Provider) Record(rec Record) tseprovider.Result {
 	resp, derr := p.call(base, pos, PathSign, opID, body)
 	o := MapZero(resp.Status, resp.Body, derr, rec.ID)
 	p.noteSign(o)
+	p.keep(rec.Kind, rec.ID, resp.Body, o)
 	p.logf("record", o.Result)
 	return o.Result
 }
