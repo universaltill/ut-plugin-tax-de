@@ -49,7 +49,8 @@ func TestFinish_ReturnFollowsThePublishedExamples(t *testing.T) {
 			for i, v := range m["cbChargeItems"].([]any) {
 				it := v.(map[string]any)
 				items += f64(t, it["Amount"])
-				if u64(t, it["ftChargeItemCase"])&refundFlag == 0 || f64(t, it["Quantity"]) >= 0 {
+				// The export gives an amount the sign of its quantity.
+				if u64(t, it["ftChargeItemCase"])&refundFlag == 0 || (f64(t, it["Quantity"]) < 0) != (f64(t, it["Amount"]) < 0) {
 					t.Errorf("item %d = %v", i, it)
 				}
 			}

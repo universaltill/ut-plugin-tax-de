@@ -13,6 +13,7 @@ func TestFinish_SendsTheArticleLines(t *testing.T) {
 	r := newRig()
 	s := sale()
 	s.VAT = []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "10.30"}, {VATRate: "NULL", Amount: "26.50"}, {VATRate: "REDUCED_1", Amount: "3.00"}}
+	s.Payments = []fiscalsign.PaymentAmount{{PaymentType: "CASH", Amount: "39.80"}}
 	long := strings.Repeat("\u00e4", 1100)
 	s.Items = []fiscalsign.Item{
 		{Kind: fiscalsign.ItemArticle, Number: "CAP-1", Barcode: "4006381333931", Name: "Cappuccino", Quantity: "2", Amount: 960, VATRate: "NORMAL"},
@@ -84,13 +85,31 @@ func TestSale_LengthsOfTheExport(t *testing.T) {
 	r := newRig()
 	s := sale()
 	s.VAT = []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "3.50"}}
+	s.Payments = []fiscalsign.PaymentAmount{{PaymentType: "CASH", Amount: "3.50"}}
 	s.Items = []fiscalsign.Item{{Kind: fiscalsign.ItemArticle, Name: long, Number: long, Barcode: long, Group: long, Quantity: "1", Amount: 350, RateBP: 1900, VATRate: "NORMAL"}}
 	r.p.Finish(s)
 	it := decodeSign(t, r.stub.Requests()[0])["cbChargeItems"].([]any)[0].(map[string]any)
-	for k, want := range map[string]int{"Description": 255, "ProductNumber": 50, "ProductBarcode": 50, "ProductGroup": 50} {
+	for k, want := range map[string]int{"Description": 255, "ProductNumber": 50, "ProductBarcode": 0, "ProductGroup": 50} {
 		v, _ := it[k].(string)
 		if got := len([]rune(v)); got != want {
 			t.Errorf("%s: %d characters, want %d", k, got, want)
+		}
+	}
+}
+
+// GTIN of the export holds a GTIN: the till also stores its own article number
+// as a barcode.
+func TestSale_OnlyAGTINIsSentAsOne(t *testing.T) {
+	for barcode, want := range map[string]string{"4006381333931": "4006381333931", "40063812": "40063812", "SKU-0001": "", "123": "", "12345678901234567": ""} {
+		r := newRig()
+		s := sale()
+		s.VAT = []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "3.50"}}
+		s.Payments = []fiscalsign.PaymentAmount{{PaymentType: "CASH", Amount: "3.50"}}
+		s.Items = []fiscalsign.Item{{Kind: fiscalsign.ItemArticle, Name: "Tea", Barcode: barcode, Quantity: "1", Amount: 350, VATRate: "NORMAL"}}
+		r.p.Finish(s)
+		it := decodeSign(t, r.stub.Requests()[0])["cbChargeItems"].([]any)[0].(map[string]any)
+		if got, _ := it["ProductBarcode"].(string); got != want {
+			t.Errorf("%s: sent %q, want %q", barcode, got, want)
 		}
 	}
 }

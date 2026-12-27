@@ -48,7 +48,7 @@ const (
 	notTaxableNibble = 0x8                 // tips to staff and gift vouchers
 	takeawayFlag     = uint64(0x0020_0000) // "not in-house consumption"
 	maxText          = 255                 // ARTIKELTEXT of the German export
-	maxField         = 50                  // ART_NR, GTIN and WARENGR
+	maxField         = 50                  // ART_NR and WARENGR
 )
 
 // unitText is the unit as the German export shows it.
@@ -81,7 +81,7 @@ func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 			VATRate:          r.pct,
 			FtChargeItemCase: chargeItemCaseBase | flags | kind.bits | nibble,
 			ProductNumber:    cut(i.Number, maxField),
-			ProductBarcode:   cut(i.Barcode, maxField),
+			ProductBarcode:   gtin(i.Barcode),
 		}
 		if i.Kind == fiscalsign.ItemArticle {
 			c.ProductGroup = cut(i.Group, maxField)
@@ -122,6 +122,17 @@ func split(amount string, part int64) (rest, taken string, ok bool) {
 		taken = fiscalsign.MinorToDecimalString(part)
 	}
 	return rest, taken, true
+}
+
+// gtin is s when it can be a GTIN (8, 12, 13 or 14 digits), else "".
+func gtin(s string) string {
+	if n := len(s); n != 8 && (n < 12 || n > 14) {
+		return ""
+	}
+	if strings.Trim(s, "0123456789") != "" {
+		return ""
+	}
+	return s
 }
 
 // cut keeps a text within the length the German export takes.
@@ -222,7 +233,51 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 	if isReturn {
 		asReturn(&req, sale.Original)
 	}
+	if !balanced(req) {
+		return ReceiptRequest{}, errUnmapped
+	}
 	return req, nil
+}
+
+// balanced reports whether the positions, as the German export shows them, add
+// up to the payments. A receipt that does not is never signed.
+func balanced(req ReceiptRequest) bool {
+	var sum int64
+	for _, c := range req.CbChargeItems {
+		v, ok := exportedCents(c)
+		if !ok {
+			return false
+		}
+		sum += v
+	}
+	for _, p := range req.CbPayItems {
+		v, ok := cents(p.Amount)
+		if !ok {
+			return false
+		}
+		sum -= v
+	}
+	return sum == 0
+}
+
+// exportedCents is the amount of c in the German export, which gives it the
+// sign of the quantity (sandbox run of 2026-12-27).
+func exportedCents(c ChargeItem) (int64, bool) {
+	v, ok := cents(c.Amount)
+	if ok && v > 0 && strings.HasPrefix(string(c.Quantity), "-") {
+		v = -v
+	}
+	return v, ok
+}
+
+// cents reads an amount this package wrote: digits, a point, two digits.
+func cents(n json.Number) (int64, bool) {
+	whole, frac, _ := strings.Cut(string(n), ".")
+	if len(frac) != 2 {
+		return 0, false
+	}
+	v, err := strconv.ParseInt(whole+frac, 10, 64)
+	return v, err == nil
 }
 
 // Refund flags of the published examples (SignRequestReceipt_Sale_Refund_2 and
@@ -237,13 +292,16 @@ func (p *Provider) mayReturn() bool {
 	return p.cfg.Environment == EnvSandbox || (p.cfg.Environment == EnvProduction && p.cfg.AllowProductionReturns)
 }
 
-// asReturn turns the receipt of a sale into that of a return: every quantity
-// and amount negated and flagged. It names the original only when that one is
+// asReturn turns the receipt of a sale into that of a return: every amount
+// negated and flagged, and the quantity of what comes back. It names the original only when that one is
 // signed: fiskaltrust does not know an unsigned one.
 func asReturn(req *ReceiptRequest, original *fiscalsign.OriginalSale) {
 	for i := range req.CbChargeItems {
 		c := &req.CbChargeItems[i]
-		c.Quantity, c.Amount = negated(c.Quantity), negated(c.Amount)
+		c.Amount = negated(c.Amount)
+		if strings.HasPrefix(string(c.Amount), "-") {
+			c.Quantity = negated(c.Quantity) // the export gives the amount the sign of the quantity
+		}
 		c.FtChargeItemCase |= refundItemFlag
 	}
 	for i := range req.CbPayItems {

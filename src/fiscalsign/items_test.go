@@ -173,3 +173,18 @@ func TestBuildItems_FreeArticleIsListed(t *testing.T) {
 		t.Errorf("ok %v, items %+v", ok, items)
 	}
 }
+
+// A sale of nothing but a voucher has no article lines. It must still be
+// reported as a voucher that was sold, not as turnover.
+func TestReceiptItems_OnlyAVoucher(t *testing.T) {
+	req := Request{SaleID: "s", TaxInclusive: yes(), Total: 2500, VoucherIssues: []VoucherIssue{{Purpose: VoucherPurposeMulti, Amount: 2500}},
+		Payments: []Payment{{Method: "cash", Amount: 2500}}}
+	r, err := BuildReceipt(req, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, ok := ReceiptItems(req, r)
+	if !ok || len(items) != 1 || items[0].Kind != ItemGiftVoucher || items[0].Amount != 2500 {
+		t.Fatalf("items %+v, %v", items, ok)
+	}
+}

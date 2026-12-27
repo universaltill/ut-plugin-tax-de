@@ -244,6 +244,7 @@ func TestFinish_DifferentBodySameOperationIsConflictNeverNewID(t *testing.T) {
 	r.p.Finish(sale())
 	changed := sale()
 	changed.VAT = []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "99.00"}}
+	changed.Payments = []fiscalsign.PaymentAmount{{PaymentType: "NON_CASH", Amount: "99.00"}}
 	_, res := r.p.Finish(changed)
 	if res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_operation_conflict" {
 		t.Fatalf("res = %+v", res)

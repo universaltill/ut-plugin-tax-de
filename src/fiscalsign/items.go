@@ -94,7 +94,7 @@ func ReceiptItems(req Request, r Receipt) ([]Item, bool) {
 // that rate (before tips). ok is false when they do not, or when the request
 // carries no lines or no pricing mode: the caller then sends the sums.
 func BuildItems(req Request) (items []Item, ok bool) {
-	if len(req.Lines) == 0 || req.TaxInclusive == nil {
+	if (len(req.Lines) == 0 && len(req.VoucherIssues) == 0) || req.TaxInclusive == nil {
 		return nil, false
 	}
 	vouchers, err := multiPurposeVoucherTotal(req.VoucherIssues)

@@ -24,3 +24,26 @@ func TestBuildSale_ProductionReturnIsClosed(t *testing.T) {
 		}
 	}
 }
+
+// The German export gives an amount the sign of its quantity. A discount that
+// comes back with its article is an amount in the other direction, so its
+// quantity must be too: sandbox run of 2026-12-27, where 1.03 was signed as 1.37.
+func TestBuildSale_ReturnOfADiscountedArticle(t *testing.T) {
+	s := tseprovider.Sale{SaleID: "r-1", SaleType: "return", Moment: time.Now(),
+		VAT:      []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "1.03"}},
+		Payments: []fiscalsign.PaymentAmount{{PaymentType: "CASH", Amount: "1.03"}},
+		Items: []fiscalsign.Item{
+			{Kind: fiscalsign.ItemArticle, Name: "Cola", Quantity: "1", Amount: 120, VATRate: "NORMAL"},
+			{Kind: fiscalsign.ItemDiscount, Quantity: "1", Amount: -17, VATRate: "NORMAL"},
+		}}
+	p := &Provider{cfg: Config{Environment: EnvSandbox}}
+	req, err := p.buildSale(s, "op")
+	if err != nil || len(req.CbChargeItems) != 2 {
+		t.Fatalf("%d items, %v", len(req.CbChargeItems), err)
+	}
+	for i, want := range [][2]string{{"-1", "-1.20"}, {"1", "0.17"}} {
+		if c := req.CbChargeItems[i]; string(c.Quantity) != want[0] || string(c.Amount) != want[1] {
+			t.Errorf("item %d: quantity %s, amount %s, want %v", i, c.Quantity, c.Amount, want)
+		}
+	}
+}
