@@ -326,7 +326,8 @@ func (p *Provider) Register() tseprovider.Result {
 // A queue that was stopped for good answers like one that never started, and a
 // start receipt does not start it again (docs.fiskaltrust.eu, "Queue
 // Lifecycle", read 2026-12-26). So it is asked once more afterwards:
-// queue_closed means that the shop needs a new CashBox.
+// queue_closed means that it does not run yet; only when it stays so does the
+// shop need a new CashBox.
 func (p *Provider) StartQueue() tseprovider.Result {
 	base, pos, bad, failed := p.precheck()
 	if failed {

@@ -37,7 +37,7 @@ func TestFinish_SendsTheArticleLines(t *testing.T) {
 		{"Tip", 1, 0.30, 19, 0x33},
 		{"Gift voucher", 1, 25, 0, 0x48},
 		{"Tip", 1, 1.50, 0, 0x38},
-		{strings.Repeat("\u00e4", 1023), 0.345, 1, 7, 0x01},
+		{strings.Repeat("\u00e4", 255), 0.345, 1, 7, 0x01},
 		{"Voucher", 1, 2, 7, 0x41},
 	}
 	if len(items) != len(want) {
@@ -73,6 +73,24 @@ func TestFinish_WrongItemsFallBackToTheSums(t *testing.T) {
 		items := decodeSign(t, r.stub.Requests()[0])["cbChargeItems"].([]any)
 		if len(items) != 1 || items[0].(map[string]any)["Description"] != "Sale VAT 19%" || f64(t, items[0].(map[string]any)["Amount"]) != 13.18 {
 			t.Errorf("%s: %v", name, items)
+		}
+	}
+}
+
+// The German export takes 255 characters of an article text and 50 of its
+// number, its barcode and its group (fiskaltrust, "DSFinV-K", read 2026-12-27).
+func TestSale_LengthsOfTheExport(t *testing.T) {
+	long := strings.Repeat("\u00e4", 300)
+	r := newRig()
+	s := sale()
+	s.VAT = []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "3.50"}}
+	s.Items = []fiscalsign.Item{{Kind: fiscalsign.ItemArticle, Name: long, Number: long, Barcode: long, Group: long, Quantity: "1", Amount: 350, RateBP: 1900, VATRate: "NORMAL"}}
+	r.p.Finish(s)
+	it := decodeSign(t, r.stub.Requests()[0])["cbChargeItems"].([]any)[0].(map[string]any)
+	for k, want := range map[string]int{"Description": 255, "ProductNumber": 50, "ProductBarcode": 50, "ProductGroup": 50} {
+		v, _ := it[k].(string)
+		if got := len([]rune(v)); got != want {
+			t.Errorf("%s: %d characters, want %d", k, got, want)
 		}
 	}
 }

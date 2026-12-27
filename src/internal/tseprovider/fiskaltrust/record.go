@@ -24,6 +24,8 @@ const (
 	RecordCash     = "cash_movement"
 
 	MovementSkim          = "skim"           // cash to the safe or the bank: Geldtransit
+	MovementFloat         = "float"          // cash put into the drawer: Geldtransit
+	MovementDifference    = "difference"     // counted against expected cash: DifferenzSollIst
 	MovementPayout        = "payout"         // small purchases from the drawer: Auszahlung
 	MovementDepositRefund = "deposit_refund" // PfandRueckzahlung, with the VAT of the goods
 	// Any other movement, an adjustment above all, does not say what it is. It
@@ -38,6 +40,7 @@ const (
 	ReceiptCaseCashTransfer = receiptCaseCountryDE | 0x0002
 	ReceiptCaseDailyClosing = receiptCaseCountryDE | 0x2011
 	itemCaseGeldtransit     = receiptCaseCountryDE | 0x0091_0000_00A8
+	itemCaseDifference      = receiptCaseCountryDE | 0x0095_0000_00A8
 	itemCaseAuszahlung      = receiptCaseCountryDE | 0x00A8
 	itemCaseDepositRefund   = receiptCaseCountryDE | 0x0012_0000 // plus the VAT digit
 )
@@ -55,6 +58,10 @@ func (p *Provider) cashMovement(rec Record) (receiptCase uint64, item ChargeItem
 	switch {
 	case rec.Movement == MovementSkim && rec.AmountMinor != 0:
 		item.Description, item.FtChargeItemCase = "Cash to safe or bank", itemCaseGeldtransit
+	case rec.Movement == MovementFloat && rec.AmountMinor > 0:
+		item.Description, item.FtChargeItemCase = "Cash put into the drawer", itemCaseGeldtransit
+	case rec.Movement == MovementDifference && rec.AmountMinor != 0:
+		item.Description, item.FtChargeItemCase = "Cash count difference", itemCaseDifference
 	case rec.Movement == MovementPayout && rec.AmountMinor < 0:
 		item.Description, item.FtChargeItemCase = "Cash paid out", itemCaseAuszahlung
 	case rec.Movement == MovementDepositRefund && rec.AmountMinor < 0 && rec.RateBP > 0 && MaySendDepositRefund(p.cfg.Environment):

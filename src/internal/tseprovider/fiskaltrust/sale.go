@@ -47,7 +47,8 @@ var itemKind = map[fiscalsign.ItemKind]struct {
 const (
 	notTaxableNibble = 0x8                 // tips to staff and gift vouchers
 	takeawayFlag     = uint64(0x0020_0000) // "not in-house consumption"
-	maxText          = 1023                // schema ChargeItem: Description, ProductNumber, ProductBarcode
+	maxText          = 255                 // ARTIKELTEXT of the German export
+	maxField         = 50                  // ART_NR, GTIN and WARENGR
 )
 
 // chargeItems maps the positions of the sale. ok is false when there are none,
@@ -75,15 +76,15 @@ func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 		have[i.VATRate] += i.Amount
 		c := ChargeItem{
 			Quantity:         json.Number(i.Quantity),
-			Description:      cut(text),
+			Description:      cut(text, maxText),
 			Amount:           json.Number(fiscalsign.MinorToDecimalString(i.Amount)),
 			VATRate:          r.pct,
 			FtChargeItemCase: chargeItemCaseBase | flags | kind.bits | nibble,
-			ProductNumber:    cut(i.Number),
-			ProductBarcode:   cut(i.Barcode),
+			ProductNumber:    cut(i.Number, maxField),
+			ProductBarcode:   cut(i.Barcode, maxField),
 		}
 		if i.Kind == fiscalsign.ItemArticle {
-			c.ProductGroup = cut(i.Group)
+			c.ProductGroup = cut(i.Group, maxField)
 			if u := unitText[i.Unit]; u != "" {
 				c.Unit, c.UnitQuantity = u, "1"
 			}
@@ -123,10 +124,10 @@ func split(amount string, part int64) (rest, taken string, ok bool) {
 	return rest, taken, true
 }
 
-// cut keeps a text within the length the API takes.
-func cut(s string) string {
-	if r := []rune(s); len(r) > maxText {
-		return string(r[:maxText])
+// cut keeps a text within the length the German export takes.
+func cut(s string, limit int) string {
+	if r := []rune(s); len(r) > limit {
+		return string(r[:limit])
 	}
 	return s
 }

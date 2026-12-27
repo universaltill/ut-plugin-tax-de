@@ -44,7 +44,10 @@ func TestRecord_CashMovement(t *testing.T) {
 		item    uint64
 		vat     float64
 	}{
-		{"skim", -1250, -12.5, 0x4445_2000_0000_0002, 0x4445_2091_0000_00A8, 0},          // Geldtransit
+		{"skim", -1250, -12.5, 0x4445_2000_0000_0002, 0x4445_2091_0000_00A8, 0},    // Geldtransit
+		{"float", 10000, 100, 0x4445_2000_0000_0002, 0x4445_2091_0000_00A8, 0},     // change put in: Geldtransit
+		{"difference", -50, -0.5, 0x4445_2000_0000_0002, 0x4445_2095_0000_00A8, 0}, // DifferenzSollIst
+		{"difference", 25, 0.25, 0x4445_2000_0000_0002, 0x4445_2095_0000_00A8, 0},
 		{"payout", -5000, -50, 0x4445_2000_0000_0002, 0x4445_2000_0000_00A8, 0},          // Auszahlung
 		{"deposit_refund", -25, -0.25, 0x4445_2000_0000_0001, 0x4445_2000_0012_0003, 19}, // PfandRueckzahlung
 	} {
@@ -82,6 +85,8 @@ func TestRecord_Refusals(t *testing.T) {
 		"cash of nothing": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "skim", At: closedAt},
 		// A wrong signed record cannot be corrected.
 		"adjustment":        {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "adjustment", At: closedAt, AmountMinor: 500},
+		"float out of till": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "float", At: closedAt, AmountMinor: -500},
+		"no difference":     {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "difference", At: closedAt},
 		"payout into till":  {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "payout", At: closedAt, AmountMinor: 500},
 		"deposit into till": {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "deposit_refund", At: closedAt, AmountMinor: 25, RateBP: 1900},
 		"deposit odd rate":  {ID: "z", Kind: fiskaltrust.RecordCash, Movement: "deposit_refund", At: closedAt, AmountMinor: -25, RateBP: 800},
