@@ -1,8 +1,8 @@
 # The plugin can sign in production (ut-docs#8921)
 
-**Independent review: pending.**
+**Independent review (2026-12-27): 0a6b554b approved**, to merge only once till 0.47.0 is out (released 2026-12-28). The reviewer ran the tests and compared two sandbox closings with the receipts.
 
-Not merged before till 0.47.0 is out. No request to a production address was made, by hand or by a test.
+No request to a production address was made, by hand or by a test.
 
 ## What opens in production
 
