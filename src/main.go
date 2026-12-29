@@ -971,6 +971,9 @@ func main() {
 	case ev.Type == "fiscal.provider.status.ask":
 		handleProviderStatusAsk(raw)
 
+	case ev.Type == "fiscal.record.ask":
+		handleRecordAsk(raw)
+
 	case ev.Type == "tax.rate.ask":
 		handleTaxRateAsk(raw)
 

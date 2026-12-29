@@ -16,7 +16,9 @@ import (
 
 const wantInitCase = uint64(0x4445_2000_0000_4001)
 
-func initKey() string { return fiskaltrust.InitSentKey(testBox) }
+func initKey() string { return fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox) }
+
+func stateKey() string { return fiskaltrust.QueueStateKey(fiskaltrust.EnvSandbox, testBox) }
 
 func isInit(t *testing.T, req fiskaltrust.Request) bool {
 	t.Helper()
@@ -74,7 +76,7 @@ func TestInit_OutOfServiceInitSentOnceThenSaleResentOnceSigned(t *testing.T) {
 	if v, ok := r.st.Get(initKey()); !ok || v == "" {
 		t.Error("init_sent key not stored")
 	}
-	if v, _ := r.st.Get(fiskaltrust.QueueStateKey); v != fiskaltrust.QueueReady {
+	if v, _ := r.st.Get(stateKey()); v != fiskaltrust.QueueReady {
 		t.Errorf("queue state = %q", v)
 	}
 }
@@ -111,7 +113,7 @@ func TestInit_NotHealingReportsQueueStoppedNoLoop(t *testing.T) {
 	if res.Reason != "ft_queue_stopped" || countInit(t, r) != 1 {
 		t.Errorf("second sale: %+v inits=%d", res, countInit(t, r))
 	}
-	if v, _ := r.st.Get(fiskaltrust.QueueStateKey); v != fiskaltrust.QueueOutOfService {
+	if v, _ := r.st.Get(stateKey()); v != fiskaltrust.QueueOutOfService {
 		t.Errorf("queue state = %q", v)
 	}
 	h, _ := r.p.Status()
@@ -166,20 +168,22 @@ func TestInit_NeverSentForHealthySignOrOtherFailures(t *testing.T) {
 	}
 }
 
-func TestInit_ProductionNeverCallsInit(t *testing.T) {
-	for _, allow := range []bool{false, true} {
-		stub := ftstub.New(testBox, testToken)
-		stub.SetOutOfService(true)
-		p := fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox,
-			AccessToken: fiskaltrust.NewSecret(testToken), AllowProductionInit: allow}, stub)
-		if _, res := p.Finish(sale()); res.Kind != tseprovider.KindNotSupported {
-			t.Errorf("allow=%v finish: %+v", allow, res)
-		}
-		if res := p.Register(); res.Kind != tseprovider.KindNotSupported || res.Reason != "ft_no_possystem_id" {
-			t.Errorf("allow=%v register: %+v", allow, res)
-		}
-		if len(stub.Requests()) != 0 {
-			t.Errorf("allow=%v: production sent %d requests", allow, len(stub.Requests()))
+// The plugin leaves AllowProductionInit off, so neither a sale nor a test
+// starts a production queue. Only StartQueue does (live_internal_test.go).
+func TestInit_ProductionNeverStartsByItself(t *testing.T) {
+	stub := ftstub.New(testBox, testToken)
+	stub.SetOutOfService(true)
+	p := fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox,
+		AccessToken: fiskaltrust.NewSecret(testToken)}, stub)
+	if _, res := p.Finish(sale()); res.Kind == tseprovider.KindOK {
+		t.Errorf("finish: %+v", res)
+	}
+	if res := p.Register(); res.Kind != tseprovider.KindNotSupported {
+		t.Errorf("register: %+v", res)
+	}
+	for _, r := range stub.Requests() {
+		if u64(t, decodeSign(t, r)["ftReceiptCase"]) == wantInitCase {
+			t.Error("a start receipt was sent")
 		}
 	}
 }
@@ -226,7 +230,7 @@ func TestRegister_IdempotentAndMarksStore(t *testing.T) {
 	if countInit(t, r) != 1 {
 		t.Errorf("inits %d", countInit(t, r))
 	}
-	if v, _ := r.st.Get(fiskaltrust.QueueStateKey); v != fiskaltrust.QueueInitialOperationSent {
+	if v, _ := r.st.Get(stateKey()); v != fiskaltrust.QueueInitialOperationSent {
 		t.Errorf("state %q", v)
 	}
 }
@@ -268,7 +272,7 @@ func TestInit_NoTokenInLogsStoreOrResults(t *testing.T) {
 	r2.p.Finish(sale())
 	r2.p.Register()
 	all = append(all, r2.log.lines...)
-	for _, k := range []string{initKey(), fiskaltrust.QueueStateKey, fiskaltrust.FailedModeKey} {
+	for _, k := range []string{initKey(), stateKey(), fiskaltrust.QueueReasonKey(fiskaltrust.EnvSandbox, testBox), fiskaltrust.FailedModeKey} {
 		for _, st := range []*fiskaltrust.MemStore{r.st, r2.st} {
 			v, _ := st.Get(k)
 			all = append(all, k, v)
@@ -344,10 +348,10 @@ func TestInit_OnlyHTTP409CountsAsProcessed(t *testing.T) {
 func TestInit_OperationIDAndKeyCarryTheCase(t *testing.T) {
 	r := newRig()
 	r.p.Register()
-	if !strings.Contains(fiskaltrust.InitSentKey(testBox), "4445200000004001") || !strings.HasSuffix(fiskaltrust.InitSentKey(testBox), testBox) {
-		t.Errorf("key %q", fiskaltrust.InitSentKey(testBox))
+	if !strings.Contains(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), "4445200000004001") || !strings.HasSuffix(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), testBox) {
+		t.Errorf("key %q", fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox))
 	}
-	if !strings.HasPrefix(fiskaltrust.InitSentKey(testBox), fiskaltrust.InitSentKeyPrefix) {
+	if !strings.HasPrefix(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), fiskaltrust.InitSentKeyPrefix) {
 		t.Error("prefix")
 	}
 	if len(r.stub.Requests()) != 1 {
@@ -384,5 +388,88 @@ func TestRegister_SkippedWhenQueueAlreadyReady(t *testing.T) {
 	}
 	if len(r.stub.Requests()) != before {
 		t.Error("init sent to a running queue")
+	}
+}
+
+// ut-docs#8956: the queue state belongs to one account in one environment.
+func TestQueueState_PerAccountAndEnvironment(t *testing.T) {
+	r := newRig()
+	if _, res := r.p.Finish(sale()); res.Kind != tseprovider.KindOK {
+		t.Fatal(res)
+	}
+	other := func(env, box string) *fiskaltrust.Provider {
+		return fiskaltrust.New(fiskaltrust.Config{Environment: env, CashBoxID: box, AccessToken: fiskaltrust.NewSecret(testToken),
+			Store: r.st, Now: func() time.Time { return fixedNow }}, r.stub)
+	}
+	const box2 = "9b2f8c1a-0d4e-4a7b-9c11-5e6d7f8a9b0d"
+	if got := r.p.QueueState(); got != fiskaltrust.QueueReady {
+		t.Fatalf("own state %q", got)
+	}
+	if got := other(fiskaltrust.EnvSandbox, box2).QueueState(); got != "" {
+		t.Errorf("another account inherited %q", got)
+	}
+	if got := other(fiskaltrust.EnvProduction, testBox).QueueState(); got != "" {
+		t.Errorf("production inherited the sandbox state %q", got)
+	}
+	// The new account sends its own start receipt; the first one's stays.
+	before := len(r.stub.Requests())
+	other(fiskaltrust.EnvSandbox, box2).Register()
+	if n := len(r.stub.Requests()) - before; n != 1 {
+		t.Errorf("start receipts for the new account = %d, want 1", n)
+	}
+	if got := r.p.QueueState(); got != fiskaltrust.QueueReady {
+		t.Errorf("the first account's state changed to %q", got)
+	}
+}
+
+// The single value older releases wrote names no account, so it counts for none.
+func TestQueueState_OldSharedValueIsUnknown(t *testing.T) {
+	r := newRig()
+	r.st.Set("ft.queue_state", fiskaltrust.QueueReady)
+	if got := r.p.QueueState(); got != "" {
+		t.Errorf("state %q, want unknown", got)
+	}
+	if res := r.p.Register(); res.Kind != tseprovider.KindOK || countInit(t, r) != 1 {
+		t.Errorf("register %+v, start receipts %d: the old value skipped it", res, countInit(t, r))
+	}
+}
+
+// ut-docs#8606: a start receipt that failed is reported, with its reason. The
+// next accepted one clears both.
+func TestRegister_FailureLeavesStateAndReason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reply  ftstub.Reply
+		reason string
+	}{
+		"transport": {ftstub.Reply{Err: errors.New("x")}, "ft_transport"},
+		"refused":   {ftstub.Reply{Status: 401, Body: ftstub.Problem(401, "no", "", "")}, "ft_auth"},
+		"server":    {ftstub.Reply{Status: 503, Body: []byte("x")}, "ft_http_5xx"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig()
+			r.stub.Next(tc.reply)
+			r.p.Register()
+			if s, why := r.p.QueueState(), r.p.QueueReason(); s != fiskaltrust.QueueOutOfService || why != tc.reason {
+				t.Fatalf("state %q reason %q, want out_of_service %q", s, why, tc.reason)
+			}
+			if res := r.p.Register(); res.Kind != tseprovider.KindOK {
+				t.Fatalf("second try %+v", res)
+			}
+			if s, why := r.p.QueueState(), r.p.QueueReason(); s != fiskaltrust.QueueInitialOperationSent || why != "" {
+				t.Errorf("after success: state %q reason %q", s, why)
+			}
+		})
+	}
+}
+
+// The note "start receipt sent" of the sandbox never counts for production,
+// and the notes tills already hold (all from the sandbox) stay valid.
+func TestInitSentKey_PerEnvironment(t *testing.T) {
+	const old = "ft.init_sent.4445200000004001." + testBox
+	if got := fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox); got != old {
+		t.Errorf("sandbox key %q, want the one already stored, %q", got, old)
+	}
+	if got := fiskaltrust.InitSentKey(fiskaltrust.EnvProduction, testBox); got == old || !strings.HasSuffix(got, testBox) {
+		t.Errorf("production key %q", got)
 	}
 }

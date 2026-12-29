@@ -77,16 +77,29 @@ const (
 	EnvProduction = "production"
 )
 
-// SandboxHost is the only fiskaltrust host the manifest grants, and only as
-// provider_permissions.fiskaltrust (ut-docs#7838): active while fiskaltrust is
-// the selected provider in sandbox mode. Production has no host here.
-const SandboxHost = "possystem-api-sandbox.fiskaltrust.eu"
+// The two hosts the manifest grants, only as provider_permissions.fiskaltrust
+// (ut-docs#7838, #8920). The till opens one at a time: the sandbox host in
+// environment sandbox, the production host in environment production for a
+// live shop with the switch on.
+const (
+	SandboxHost    = "possystem-api-sandbox.fiskaltrust.eu"
+	ProductionHost = "possystem-api.fiskaltrust.eu"
+)
 
 // SandboxPosSystemID is our sandbox PosSystemId (not a secret). The zero uuid
-// is also allowed by the sandbox. Production needs a PosSystemId issued by
-// fiskaltrust after PosCreator registration: none exists yet, so production is
-// NotSupported (ft_no_possystem_id).
+// is also allowed by the sandbox.
 const SandboxPosSystemID = "8071b55d-9487-4402-8d17-c07516de3037"
+
+// Go-live values (ut-docs#8921), one place. ProductionPosSystemID is the id
+// fiskaltrust issued to us as PosCreator (not a secret). The two others open a
+// receipt type in production. The sandbox exports of 2026-12-27 have shown the
+// format of both. Which shop signs for real is not decided here: the till
+// opens the production host only for a shop that Universal Till switched on.
+const (
+	ProductionPosSystemID   = "9051d1ed-2a01-4b70-97d0-b2ee897b6f36"
+	ProductionReturnsProven = true
+	ProductionRecordsProven = true
+)
 
 // uuidNamespace is a fixed namespace for our UUIDv5 operation ids.
 var uuidNamespace = [16]byte{0x7c, 0x1e, 0x40, 0x55, 0x2a, 0x9b, 0x4d, 0x3e, 0x8f, 0x61, 0x0d, 0xe7, 0x95, 0x57, 0x29, 0x6a}
@@ -109,6 +122,9 @@ func signOperationID(saleID string) string { return uuidV5("sign|" + saleID) }
 
 // zeroOperationID is the key of one recovery receipt, per caller reference.
 func zeroOperationID(ref string) string { return uuidV5("zero|" + ref) }
+
+// recordOperationID is the key of one closed day or cash movement.
+func recordOperationID(kind, id string) string { return uuidV5("record|" + kind + "|" + id) }
 
 // echoOperationID is unique per health check: a replayed echo would return a
 // cached answer and prove nothing.

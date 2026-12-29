@@ -4,8 +4,9 @@ package main
 
 // fiskaltrust wiring (ut-docs#7296, epic #7812, WP3): provider selection at
 // fiscal.sign.ask, the http_request-backed Doer and the
-// fiscal.provider.status.ask handler (ops test and recover). Germany is
-// shadow/test only (ADR-0040): nothing here is a compliance claim.
+// fiscal.provider.status.ask handler (ops test, recover and start).
+// Sandbox and, since v0.20.0, production; which shop signs for real is the
+// till's decision (ADR-0226). Nothing here is a compliance claim.
 //
 // Credential rules (plugin-host-functions.md, Fiscal provider credential):
 // the record is read once per dispatch with fiscal_credential_get and kept in
@@ -14,15 +15,17 @@ package main
 // reason codes only.
 //
 // NET GRANT (ut-docs#7838, ADR-0226 amendment H1): manifest.json grants the
-// sandbox host only as provider_permissions.fiskaltrust, never as a plain
-// net: permission. The grant is provider-scoped: core counts it only while
-// fiskaltrust is the selected provider in sandbox mode. A core older than
+// two fiskaltrust hosts only as provider_permissions.fiskaltrust, never as a
+// plain net: permission. The grant is provider-scoped: core counts each host
+// only while fiskaltrust is the selected provider in that host's environment,
+// the production host only for a live shop with the switch on, and only since
+// core 0.47.0 (min_pos_version). A core older than
 // 0.37.1 does not know the field: it refuses the marketplace-signed release
 // (its signature check re-marshals the manifest without the field) and keeps
-// the plugin version it has, so min_pos_version is 0.37.1. Only an unsigned
+// the plugin version it has. Only an unsigned
 // developer build loads there: the field is ignored, http_request refuses
 // the sandbox host (-2) and Test / sign answer not_permitted / unreachable.
-// A test pins the grant to sandboxHost; production gets no host here.
+// A test pins the grant.
 
 import (
 	"encoding/base64"
@@ -30,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/universaltill/ut-plugin-tax-de/src/fiscalsign"
@@ -40,16 +44,13 @@ import (
 // Host function added with the core release that carries WP2 (0.36.8):
 // buffer ABI, -1 nothing stored, -2 refused. A core that predates it cannot
 // instantiate this build (wazero missing import; ut-docs#3288): the import
-// needs core >= 0.36.8 (manifest min_pos_version is 0.37.1 since v0.16.0,
-// for provider_permissions).
+// needs core >= 0.36.8 (manifest min_pos_version: 0.37.1 since v0.16.0 for
+// provider_permissions, 0.47.0 since v0.16.6 for the takeaway rate).
 //
 //go:wasmimport ut fiscal_credential_get
 func fiscalCredentialGet(dstPtr, dstCap uint32) int32
 
-const (
-	providerFiskaltrust = "fiskaltrust"
-	sandboxHost         = fiskaltrust.SandboxHost
-)
+const providerFiskaltrust = "fiskaltrust"
 
 // cloudCredential is the record fiscal_credential_get returns. Its String
 // forms never print the token.
@@ -141,32 +142,65 @@ func (ftLogger) Logf(format string, args ...any) { logf("tax-de: "+format, args.
 
 func newFiskaltrust(rec cloudCredential, d *ftDoer) *fiskaltrust.Provider {
 	return fiskaltrust.New(fiskaltrust.Config{
-		Environment: rec.Environment,
-		CashBoxID:   rec.AccountID,
-		AccessToken: fiskaltrust.NewSecret(rec.AccessToken),
-		Logger:      ftLogger{},
-		Store:       ftStore{},
+		Environment:            rec.Environment,
+		CashBoxID:              rec.AccountID,
+		AccessToken:            fiskaltrust.NewSecret(rec.AccessToken),
+		Logger:                 ftLogger{},
+		Store:                  ftStore{},
+		AllowProductionReturns: fiskaltrust.ProductionReturnsProven,
+		AllowProductionRecords: fiskaltrust.ProductionRecordsProven,
 	}, d)
+}
+
+// fiskaltrustSale is req as the provider takes it.
+//
+// A return never takes back the sale of a voucher: the German export would show
+// it as a redemption (sandbox run of 2026-12-27). The till asks for no such
+// return.
+func fiskaltrustSale(req fiscalsign.Request) (tseprovider.Sale, error) {
+	if req.IsReturn() && len(req.VoucherIssues) > 0 {
+		return tseprovider.Sale{}, errors.New("return with a voucher that was sold")
+	}
+	receipt, err := fiscalsign.BuildReceipt(req, fiscalsign.Options{BusinessTip: businessTipTreatment()})
+	if err != nil {
+		return tseprovider.Sale{}, err
+	}
+	items, ok := fiscalsign.ReceiptItems(req, receipt)
+	if !ok && len(req.Lines) > 0 {
+		logf("tax-de: sale %s: the article lines do not add up to the receipt; sending the sums per VAT rate", req.SaleID)
+	}
+	saleType := "sale"
+	if req.IsReturn() {
+		saleType = "return"
+	}
+	return tseprovider.Sale{
+		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments, VoucherPaid: receipt.VoucherPaid, NotTaxable: receipt.NotTaxable, Items: items, Original: req.OriginalSale, CashierNo: req.CashierNo,
+		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID,
+	}, nil
+}
+
+// hasBusinessTip: a tip that the business keeps. No sandbox export shows one
+// yet, and the till makes none while this add-on answers charge.policy.ask.
+func hasBusinessTip(req fiscalsign.Request) bool {
+	return slices.ContainsFunc(req.Payments, func(p fiscalsign.Payment) bool {
+		return p.TipAmount != 0 && p.TipRecipient == fiscalsign.TipRecipientBusiness
+	})
 }
 
 // handleFiskaltrustSign answers fiscal.sign.ask for a shop whose active
 // provider is fiskaltrust. The receipt is built (and refused if unbalanced)
 // exactly as on the fiskaly path; failures are unreachable, never fabricated.
 func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
-	receipt, err := fiscalsign.BuildReceipt(req, fiscalsign.Options{BusinessTip: businessTipTreatment()})
+	sale, err := fiskaltrustSale(req)
+	if err == nil && rec.Environment != fiskaltrust.EnvSandbox && hasBusinessTip(req) {
+		err = errors.New("tip to the business is not open in production")
+	}
 	if err != nil {
-		logf("tax-de: fiscal.sign.ask: REFUSING to sign sale %s (receipt does not reconcile). Answering cannot-sign.", req.SaleID)
+		logf("tax-de: fiscal.sign.ask: REFUSING to sign sale %s (%v). Answering cannot-sign.", req.SaleID, err)
 		fmt.Print(string(fiscalsign.CannotSign().JSON()))
 		os.Exit(0)
 	}
-	saleType := "sale"
-	if req.IsReturn() {
-		saleType = "return"
-	}
-	ev, res := newFiskaltrust(rec, &ftDoer{}).Finish(tseprovider.Sale{
-		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments,
-		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID,
-	})
+	ev, res := newFiskaltrust(rec, &ftDoer{}).Finish(sale)
 	switch res.Kind {
 	case tseprovider.KindOK:
 		fmt.Print(string(fiscalsign.Approved(fiscalsign.TSEEvidence{
@@ -177,7 +211,7 @@ func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
 			LogTime:            ev.LogTime,
 			Signature:          ev.Signature,
 			SignatureAlgorithm: ev.SignatureAlgorithm,
-		}).WithReceiptQR(ev.QRCodeData).JSON()))
+		}).WithReceiptQR(ev.QRCodeData).WithRegisterSerial().JSON()))
 	case tseprovider.KindCannotSign:
 		fmt.Print(string(fiscalsign.CannotSign().JSON()))
 	default:
@@ -200,6 +234,10 @@ type providerStatus struct {
 	// page: "out_of_service", "initial_operation_sent" or "ready"; omitted
 	// when never observed. Core shows it on its connect page.
 	QueueState string `json:"queue_state,omitempty"`
+	// QueueReason is why it is out of service: a neutral reason code.
+	QueueReason string `json:"queue_reason,omitempty"`
+	// Receipts are the accepted receipts of this ask, for the till to keep.
+	Receipts []fiskaltrust.KeptReceipt `json:"receipts,omitempty"`
 }
 
 // statusStep maps an adapter reason code to a contract step code.
@@ -208,7 +246,7 @@ func statusStep(reason string, d *ftDoer) string {
 	case "ft_no_credential", "ft_bad_credential":
 		return "no_credential"
 	case "ft_no_possystem_id", "ft_bad_environment":
-		return "not_permitted" // production is not supported until a production PosSystemId exists
+		return "not_permitted"
 	case "ft_auth":
 		return "auth"
 	case "ft_transport":
@@ -231,8 +269,9 @@ func printStatus(s providerStatus) {
 }
 
 // handleProviderStatusAsk answers fiscal.provider.status.ask for op test
-// (an authenticated /echo) and op recover (the zero receipt). Sandbox only:
-// environments is [sandbox]; production is not supported.
+// (an authenticated /echo), op recover (the zero receipt) and op start (the
+// start receipt, after the owner confirmed it). environments names production
+// because this build has our production PosSystemId.
 func handleProviderStatusAsk(raw []byte) {
 	var env struct {
 		Payload struct {
@@ -242,7 +281,10 @@ func handleProviderStatusAsk(raw []byte) {
 	_ = json.Unmarshal(raw, &env)
 	op := env.Payload.Op
 	envs := []string{fiskaltrust.EnvSandbox}
-	if op != "test" && op != "recover" {
+	if fiskaltrust.ProductionPosSystemID != "" {
+		envs = append(envs, fiskaltrust.EnvProduction)
+	}
+	if op != "test" && op != "recover" && op != "start" {
 		printStatus(providerStatus{Status: "failed", Step: "parse", Environments: envs})
 	}
 	rec, code := readCloudCredential()
@@ -255,14 +297,20 @@ func handleProviderStatusAsk(raw []byte) {
 	d := &ftDoer{}
 	p := newFiskaltrust(rec, d)
 	host := ""
-	if rec.Environment == fiskaltrust.EnvSandbox {
-		host = sandboxHost // reported only when it is the sandbox host
+	switch rec.Environment {
+	case fiskaltrust.EnvSandbox:
+		host = fiskaltrust.SandboxHost
+	case fiskaltrust.EnvProduction:
+		host = fiskaltrust.ProductionHost
 	}
 	var res tseprovider.Result
 	echoStatus := 0
-	if op == "recover" {
+	switch op {
+	case "recover":
 		res = p.ZeroReceipt("recover-"+time.Now().UTC().Format(time.RFC3339), time.Now())
-	} else {
+	case "start":
+		res = p.StartQueue()
+	default:
 		_, res = p.Status()
 		echoStatus = d.lastStatus
 		if res.Kind == tseprovider.KindOK && rec.Environment == fiskaltrust.EnvSandbox {
@@ -275,9 +323,75 @@ func handleProviderStatusAsk(raw []byte) {
 		}
 	}
 	_, failedMode := ftStore{}.Get(fiskaltrust.FailedModeKey)
-	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode, QueueState: p.QueueState()}
+	out := providerStatus{Status: "ok", HTTPStatus: d.lastStatus, Host: host, Environments: envs, FailedMode: failedMode, QueueState: p.QueueState(), QueueReason: p.QueueReason(), Receipts: p.Kept()}
 	if res.Kind != tseprovider.KindOK {
 		out.Status, out.Step = "failed", statusStep(res.Reason, d)
 	}
 	printStatus(out)
+}
+
+// handleRecordAsk answers fiscal.record.ask (contract fiscal-sign-ask.md
+// 1.22.0): a closed day or a cash movement. "recorded" only when fiskaltrust
+// took it; "not-supported" when this shop does not sign with fiskaltrust.
+func handleRecordAsk(raw []byte) {
+	var env struct {
+		Payload struct {
+			ID     string    `json:"record_id"`
+			Kind   string    `json:"kind"`
+			Move   string    `json:"movement"`
+			At     time.Time `json:"at"`
+			Amount int64     `json:"amount_minor"`
+			RateBP int       `json:"tax_rate_bp"`
+			// Sale is the fiscal.sign.ask of a sale made earlier, for
+			// late_sale and sale_cancel (contract 1.29.0).
+			Sale *fiscalsign.Request `json:"sale"`
+		} `json:"payload"`
+	}
+	var kept []fiskaltrust.KeptReceipt
+	answer := func(status string) {
+		out := map[string]any{"status": status}
+		if len(kept) > 0 {
+			out["receipts"] = kept
+		}
+		fmt.Print(string(mustJSON(out)))
+		os.Exit(0)
+	}
+	rec, code := readCloudCredential()
+	if code < 0 || rec.Provider != providerFiskaltrust {
+		answer("not-supported")
+	}
+	if json.Unmarshal(raw, &env) != nil {
+		answer("unreachable")
+	}
+	p := newFiskaltrust(rec, &ftDoer{})
+	if k := env.Payload.Kind; k == "late_sale" || k == "sale_cancel" {
+		if env.Payload.Sale == nil {
+			answer("not-supported")
+		}
+		sale, err := fiskaltrustSale(*env.Payload.Sale)
+		if err != nil {
+			answer("not-supported")
+		}
+		var res tseprovider.Result
+		if k == "late_sale" {
+			res = p.LateSale(sale)
+		} else {
+			res = p.CancelSale(sale, env.Payload.At)
+		}
+		switch {
+		case res.Kind == tseprovider.KindOK:
+			answer("recorded")
+		case res.Kind == tseprovider.KindNotSupported:
+			answer("not-supported")
+		case res.Reason == fiskaltrust.ReasonAlreadyKnown:
+			answer("already-known")
+		}
+		answer("unreachable")
+	}
+	res := p.Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP})
+	if res.Kind != tseprovider.KindOK {
+		answer("unreachable")
+	}
+	kept = p.Kept()
+	answer("recorded")
 }

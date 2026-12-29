@@ -164,16 +164,6 @@ func TestFinish_OnePerVATBucketAndReducedRate(t *testing.T) {
 // Returns are not signed until the sandbox run proves the refund shape (the
 // swagger's own refund examples use Quantity -1, negative amounts, the
 // direction flag on pay items and cbPreviousReceiptReference).
-func TestFinish_ReturnIsUnmappedAndSendsNothing(t *testing.T) {
-	r := newRig()
-	s := sale()
-	s.SaleType = "return"
-	ev, res := r.p.Finish(s)
-	if res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_unmapped_sale" || ev != (tseprovider.Evidence{}) || len(r.stub.Requests()) != 0 {
-		t.Fatalf("%+v %+v reqs=%d", ev, res, len(r.stub.Requests()))
-	}
-}
-
 func TestFinish_UnmappedVATOrAmountIsUnreachableAndSendsNothing(t *testing.T) {
 	for name, mut := range map[string]func(*tseprovider.Sale){
 		"vat":    func(s *tseprovider.Sale) { s.VAT = []fiscalsign.VATAmount{{VATRate: "WEIRD", Amount: "1.00"}} },
@@ -254,6 +244,7 @@ func TestFinish_DifferentBodySameOperationIsConflictNeverNewID(t *testing.T) {
 	r.p.Finish(sale())
 	changed := sale()
 	changed.VAT = []fiscalsign.VATAmount{{VATRate: "NORMAL", Amount: "99.00"}}
+	changed.Payments = []fiscalsign.PaymentAmount{{PaymentType: "NON_CASH", Amount: "99.00"}}
 	_, res := r.p.Finish(changed)
 	if res.Kind != tseprovider.KindUnreachable || res.Reason != "ft_operation_conflict" {
 		t.Fatalf("res = %+v", res)
@@ -305,14 +296,14 @@ func outcomeCases() []outcomeCase {
 		{"400 config", ftstub.Reply{Status: 400, Body: ftstub.Problem(400, "Bad request", "", "header x-cashbox-id is not valid")}, tseprovider.KindUnreachable, "ft_bad_request"},
 		{"400 not problem json", ftstub.Reply{Status: 400, Body: []byte("<html>")}, tseprovider.KindUnreachable, "ft_bad_request"},
 		{"409", ftstub.Reply{Status: 409}, tseprovider.KindUnreachable, "ft_operation_conflict"},
-		{"422", ftstub.Reply{Status: 422}, tseprovider.KindUnreachable, "ft_operation_conflict"},
+		{"422", ftstub.Reply{Status: 422}, tseprovider.KindUnreachable, "ft_http_other"},
 		{"404 other", ftstub.Reply{Status: 404}, tseprovider.KindUnreachable, "ft_http_other"},
 		{"failed mode", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_0000_0002)}, tseprovider.KindUnreachable, "ft_failed_mode"},
 		{"queue stopped", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_0000_0001)}, tseprovider.KindUnreachable, "ft_queue_stopped"},
 		{"scu switch", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_0000_0100)}, tseprovider.KindUnreachable, "ft_scu_switch"},
 		{"not fiscalised E", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_EEEE_EEEE)}, tseprovider.KindUnreachable, "ft_not_fiscalised"},
 		{"not fiscalised F", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_FFFF_FFFF)}, tseprovider.KindUnreachable, "ft_not_fiscalised"},
-		{"late signing state", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_0000_0008)}, tseprovider.KindUnreachable, "ft_late_signing_state"},
+		{"late signing state", ftstub.Reply{Status: 201, Body: ftstub.Receipt(0x4445_2000_0000_0008, nil)}, tseprovider.KindUnreachable, "ft_late_signing_state"},
 		{"unknown flag", ftstub.Reply{Status: 201, Body: ftstub.DEResponse(0x4445_2000_0001_0000)}, tseprovider.KindUnreachable, "ft_state_unknown"},
 		{"evidence missing", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWithout(0, fiskaltrust.SigTypeSignature)}, tseprovider.KindUnreachable, "ft_evidence_missing"},
 		{"evidence unparseable", ftstub.Reply{Status: 201, Body: ftstub.DEResponseWith(fiskaltrust.SigTypeTxNumber, "not-a-number")}, tseprovider.KindUnreachable, "ft_evidence_missing"},
@@ -347,7 +338,7 @@ func TestFinish_FailureMappingTable(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig()
 			// a mapping table, not the init flow: the init was "already sent"
-			r.st.Set(fiskaltrust.InitSentKey(testBox), "x")
+			r.st.Set(fiskaltrust.InitSentKey(fiskaltrust.EnvSandbox, testBox), "x")
 			r.stub.Next(c.reply)
 			ev, res := r.p.Finish(sale())
 			if res.Kind != c.wantKind || res.Reason != c.wantReason {
@@ -555,22 +546,19 @@ func TestNoCredential_NothingSent(t *testing.T) {
 	}
 }
 
-func TestProductionEnvironment_NotSupportedAndNothingSent(t *testing.T) {
-	for _, env := range []string{fiskaltrust.EnvProduction, "staging", ""} {
+func TestUnknownEnvironment_NothingSent(t *testing.T) {
+	for _, env := range []string{"staging", ""} {
 		stub := ftstub.New(testBox, testToken)
 		p := fiskaltrust.New(fiskaltrust.Config{Environment: env, CashBoxID: testBox, AccessToken: fiskaltrust.NewSecret(testToken)}, stub)
 		ev, res := p.Finish(sale())
-		want := "ft_no_possystem_id"
-		if env != fiskaltrust.EnvProduction {
-			want = "ft_bad_environment"
-		}
-		if res.Kind != tseprovider.KindNotSupported || res.Reason != want || ev != (tseprovider.Evidence{}) {
+		want, kind := "ft_bad_environment", tseprovider.KindNotSupported
+		if res.Kind != kind || res.Reason != want || ev != (tseprovider.Evidence{}) {
 			t.Errorf("%q finish: %+v %+v", env, ev, res)
 		}
-		if _, res := p.Status(); res.Kind != tseprovider.KindNotSupported {
+		if _, res := p.Status(); res.Kind != kind {
 			t.Errorf("%q status: %+v", env, res)
 		}
-		if res := p.ZeroReceipt("Z", fixedNow); res.Kind != tseprovider.KindNotSupported {
+		if res := p.ZeroReceipt("Z", fixedNow); res.Kind != kind {
 			t.Errorf("%q zero: %+v", env, res)
 		}
 		if len(stub.Requests()) != 0 {

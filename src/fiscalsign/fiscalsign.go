@@ -91,6 +91,24 @@ type VoucherIssue struct {
 	RateBP  int    `json:"rate_bp"`
 }
 
+// Line is one article line (contract 1.20.0, ut-docs#8926). Amount is after
+// the line's own discount and, like VATLine.Net, holds the gross in an
+// inclusive sale. RateBP is the rate the customer was charged.
+type Line struct {
+	Number    string      `json:"number"`
+	Barcode   string      `json:"barcode"`
+	Name      string      `json:"name"`
+	Quantity  json.Number `json:"quantity"`
+	UnitPrice int64       `json:"unit_price"`
+	Discount  int64       `json:"discount"`
+	Amount    int64       `json:"amount"`
+	Tax       int64       `json:"tax"`
+	RateBP    int         `json:"rate_bp"`
+	Group     string      `json:"group"`    // contract 1.25.0, with Unit
+	Unit      string      `json:"unit"`     // "each" or "kg"
+	Takeaway  bool        `json:"takeaway"` // contract 1.24.0; false also when an older core does not say
+}
+
 // Request is the `fiscal.sign.ask` payload (contract v1.1.0+, currently
 // tracking v1.16.0). Money is in integer minor units throughout.
 type Request struct {
@@ -122,6 +140,19 @@ type Request struct {
 	// VoucherIssues (contract 1.14.0, ut-docs#4232) is absent from an
 	// older core, which never put a voucher in Total either.
 	VoucherIssues []VoucherIssue `json:"voucher_issues"`
+	// Lines (contract 1.20.0) is absent from an older core.
+	Lines []Line `json:"lines"`
+	// OriginalSale (contract 1.21.0) is set on a return that belongs to a sale.
+	OriginalSale *OriginalSale `json:"original_sale"`
+	// CashierNo is a stable number for the cashier (contract 1.26.0).
+	CashierNo int64 `json:"cashier_no"`
+}
+
+// OriginalSale is the sale a return gives back.
+type OriginalSale struct {
+	SaleID string `json:"sale_id"`
+	Signed bool   `json:"signed"`
+	Full   bool   `json:"full"`
 }
 
 // IsReturn reports whether this request is for a refund/return, treating
@@ -262,6 +293,19 @@ func (r Response) WithReceiptQR(payload string) Response {
 		return r
 	}
 	r.Receipt = &ReceiptEvidence{QRPayload: payload}
+	return r
+}
+
+// WithRegisterSerial prints the serial number of the recording system as text
+// too (KassenSichV section 6 number 6); it is the second field of the DSFinV-K
+// QR payload. A no-op when there is no such payload.
+func (r Response) WithRegisterSerial() Response {
+	if r.Receipt == nil {
+		return r
+	}
+	if f := strings.Split(r.Receipt.QRPayload, ";"); len(f) > 2 && f[0] == "V0" && strings.TrimSpace(f[1]) != "" {
+		r.Receipt.Lines = append(r.Receipt.Lines, "Seriennummer der Kasse: "+strings.TrimSpace(f[1]))
+	}
 	return r
 }
 

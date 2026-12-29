@@ -25,7 +25,7 @@ func TestMayInitGate(t *testing.T) {
 	for _, c := range cases {
 		st := NewMemStore()
 		if c.sent {
-			st.Set(InitSentKey(box), "x")
+			st.Set(InitSentKey(c.env, box), "x")
 		}
 		p := New(Config{Environment: c.env, CashBoxID: box, AllowProductionInit: c.allow, Store: st}, nil)
 		if got := p.mayInit(); got != c.want {

@@ -17,16 +17,20 @@ type Logger interface {
 // memory for the life of the Provider (the wiring builds one per dispatch),
 // is only ever put in the x-cashbox-accesstoken header, and is in no output.
 type Config struct {
-	Environment string // EnvSandbox; EnvProduction is NotSupported until a production PosSystemId exists
-	CashBoxID   string
-	AccessToken Secret // build with NewSecret
-	PosSystemID string // optional override; default per environment
-	Logger      Logger // optional
-	Store       Store  // optional; in-memory when nil
-	// AllowProductionInit is the explicit owner-confirmation switch for ever
-	// sending an initial-operation receipt to a production queue. Default
-	// false. Production is still NotSupported in precheck (no production
-	// PosSystemId), so today this flag can only ever keep the path closed.
+	// AllowProductionReturns opens returns in production. A wrong signature
+	// cannot be taken back, so it follows ProductionReturnsProven.
+	AllowProductionReturns bool
+	// AllowProductionRecords does the same for closed days and cash movements.
+	AllowProductionRecords bool
+	Environment            string // EnvSandbox or EnvProduction
+	CashBoxID              string
+	AccessToken            Secret // build with NewSecret
+	PosSystemID            string // optional override; default per environment
+	Logger                 Logger // optional
+	Store                  Store  // optional; in-memory when nil
+	// AllowProductionInit lets Finish and Register start a production queue.
+	// The plugin never sets it: only StartQueue, after the owner confirmed on
+	// screen, starts one (ut-docs#8923).
 	AllowProductionInit bool
 	Now                 func() time.Time
 }
@@ -38,6 +42,7 @@ type Provider struct {
 	store        Store
 	lastWarning  string // from the last sign-type call; "" = none
 	credRejected bool
+	kept         []KeptReceipt
 }
 
 var _ tseprovider.Provider = (*Provider)(nil)
@@ -98,12 +103,15 @@ func (p *Provider) precheck() (base, posSystem string, bad tseprovider.Result, f
 	case EnvSandbox:
 		base, posSystem = SandboxBaseURL, SandboxPosSystemID
 	case EnvProduction:
-		return "", "", tseprovider.Fail(tseprovider.KindNotSupported, "ft_no_possystem_id"), true
+		base, posSystem = ProductionBaseURL, ProductionPosSystemID
 	default:
 		return "", "", tseprovider.Fail(tseprovider.KindNotSupported, "ft_bad_environment"), true
 	}
 	if p.cfg.PosSystemID != "" {
 		posSystem = p.cfg.PosSystemID
+	}
+	if posSystem == "" {
+		return "", "", tseprovider.Fail(tseprovider.KindUnreachable, "ft_no_possystem_id"), true
 	}
 	if p.cfg.CashBoxID == "" || p.cfg.AccessToken.Reveal() == "" {
 		return "", "", tseprovider.Fail(tseprovider.KindUnreachable, "ft_no_credential"), true
@@ -138,9 +146,9 @@ func (p *Provider) noteSign(o Outcome) {
 	p.credRejected = o.CredentialRejected
 	switch {
 	case o.QueueStopped:
-		p.setQueueState(QueueOutOfService)
+		p.setQueueState(QueueOutOfService, o.Result.Reason)
 	case o.Result.Kind == tseprovider.KindOK:
-		p.setQueueState(QueueReady)
+		p.setQueueState(QueueReady, "")
 	}
 	if o.FailedMode {
 		if _, set := p.store.Get(FailedModeKey); !set {
@@ -196,14 +204,13 @@ func (p *Provider) Finish(sale tseprovider.Sale) (tseprovider.Evidence, tseprovi
 }
 
 // ResendBudget is the longest a Finish may have run for the re-send after the
-// init to still be attempted: core's fiscal.sign.ask budget is 3000 ms and the
+// init to still be attempted: core's fiscal.sign.ask budget is 10 s and the
 // re-send is a second network round trip.
 const ResendBudget = 1300 * time.Millisecond
 
 // mayInit: an initial-operation receipt may be sent only to the sandbox (or,
 // behind the explicit AllowProductionInit switch, production) and only while
-// none reached fiskaltrust yet for this CashBox. precheck has already
-// refused production; the switch keeps the path explicit and closed.
+// none reached fiskaltrust yet for this CashBox.
 func (p *Provider) mayInit() bool {
 	switch p.cfg.Environment {
 	case EnvSandbox:
@@ -214,7 +221,7 @@ func (p *Provider) mayInit() bool {
 	default:
 		return false
 	}
-	_, sent := p.store.Get(InitSentKey(p.cfg.CashBoxID))
+	_, sent := p.store.Get(InitSentKey(p.cfg.Environment, p.cfg.CashBoxID))
 	return !sent
 }
 
@@ -230,10 +237,10 @@ func (p *Provider) sendInit(base, pos string) Outcome {
 	ref := "init-" + shortID(p.cfg.CashBoxID)
 	// The moment is fixed at the first attempt and reused, so a replay under
 	// the same operation id sends a byte-identical body (else 409).
-	moment, ok := p.store.Get(initMomentKey(p.cfg.CashBoxID))
+	moment, ok := p.store.Get(initMomentKey(p.cfg.Environment, p.cfg.CashBoxID))
 	if !ok {
 		moment = p.cfg.Now().UTC().Format(time.RFC3339)
-		p.store.Set(initMomentKey(p.cfg.CashBoxID), moment)
+		p.store.Set(initMomentKey(p.cfg.Environment, p.cfg.CashBoxID), moment)
 	}
 	body, merr := json.Marshal(ReceiptRequest{
 		FtReceiptCase:      ReceiptCaseInitialOperation,
@@ -249,14 +256,14 @@ func (p *Provider) sendInit(base, pos string) Outcome {
 	}
 	resp, derr := p.call(base, pos, PathSign, initOperationID(p.cfg.CashBoxID, moment), body)
 	o := MapInit(resp.Status, resp.Body, derr, ref)
+	p.keep(KeptStart, ref, resp.Body, o)
 	if o.Reached {
-		p.store.Set(InitSentKey(p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
+		p.store.Set(InitSentKey(p.cfg.Environment, p.cfg.CashBoxID), p.cfg.Now().UTC().Format(time.RFC3339))
 	}
-	switch {
-	case o.Result.Kind == tseprovider.KindOK:
-		p.setQueueState(QueueInitialOperationSent)
-	case o.QueueStopped:
-		p.setQueueState(QueueOutOfService)
+	if o.Result.Kind == tseprovider.KindOK {
+		p.setQueueState(QueueInitialOperationSent, "")
+	} else { // never silent: the queue is not started (ut-docs#8606)
+		p.setQueueState(QueueOutOfService, o.Result.Reason)
 	}
 	if o.CredentialRejected {
 		p.credRejected = true
@@ -288,7 +295,7 @@ func (p *Provider) resend(sale tseprovider.Sale, base, pos string) (Outcome, boo
 }
 
 // Register sends the explicit initial-operation receipt that starts a fresh
-// cloud CashBox queue (sandbox only; production stays NotSupported). It is
+// cloud CashBox queue (sandbox only; production uses StartQueue). It is
 // idempotent: when the start receipt already reached fiskaltrust for this
 // CashBox id it answers OK without a request. The Save + Test path calls it
 // once on a fresh queue.
@@ -302,7 +309,7 @@ func (p *Provider) Register() tseprovider.Result {
 		return tseprovider.OK() // a sale was signed: the queue is already running
 	}
 	if !p.mayInit() {
-		if _, sent := p.store.Get(InitSentKey(p.cfg.CashBoxID)); sent {
+		if _, sent := p.store.Get(InitSentKey(p.cfg.Environment, p.cfg.CashBoxID)); sent {
 			return tseprovider.OK()
 		}
 		return tseprovider.NotSupported()
@@ -310,18 +317,75 @@ func (p *Provider) Register() tseprovider.Result {
 	return p.sendInit(base, pos).Result
 }
 
-// setQueueState records the last known queue state (non-secret), writing only
-// on change so the plugin storage is not hit on every sale.
-func (p *Provider) setQueueState(state string) {
-	if cur, _ := p.store.Get(QueueStateKey); cur != state {
-		p.store.Set(QueueStateKey, state)
+// StartQueue starts the queue after the owner confirmed it (ut-docs#8923), in
+// production too. A wiped till or a second one has no note of an earlier start,
+// so it asks the queue first, with a zero receipt: only the answer "not
+// started" is followed by a start receipt. A running queue or an unclear
+// answer sends none. After a lost answer the same call is safe again: the
+// queue runs, or the identical body goes out under the same operation id.
+// A queue that was stopped for good answers like one that never started, and a
+// start receipt does not start it again (docs.fiskaltrust.eu, "Queue
+// Lifecycle", read 2026-12-26). So it is asked once more afterwards:
+// queue_closed means that it does not run yet; only when it stays so does the
+// shop need a new CashBox.
+func (p *Provider) StartQueue() tseprovider.Result {
+	base, pos, bad, failed := p.precheck()
+	if failed {
+		p.logf("start", bad)
+		return bad
 	}
+	sent := InitSentKey(p.cfg.Environment, p.cfg.CashBoxID)
+	ask := func(ref string) (tseprovider.Result, bool) {
+		res, stopped := p.zeroReceipt(ref+p.cfg.Now().UTC().Format(time.RFC3339), p.cfg.Now())
+		if res.Kind == tseprovider.KindOK {
+			p.store.Set(sent, p.cfg.Now().UTC().Format(time.RFC3339))
+		}
+		return res, stopped
+	}
+	res, stopped := ask("start-check-")
+	if !stopped {
+		return res
+	}
+	if _, before := p.store.Get(sent); !before {
+		if o := p.sendInit(base, pos); !o.Reached {
+			return o.Result
+		}
+		if res, stopped = ask("started-check-"); !stopped {
+			return res
+		}
+	}
+	p.setQueueState(QueueOutOfService, "queue_closed")
+	return tseprovider.Fail(tseprovider.KindUnreachable, "queue_closed")
+}
+
+// setQueueState records the last known queue state and its reason code (both
+// non-secret), writing only on change so the plugin storage is not hit on
+// every sale.
+func (p *Provider) setQueueState(state, reason string) {
+	if p.QueueReason() != reason {
+		if key := QueueReasonKey(p.cfg.Environment, p.cfg.CashBoxID); reason == "" {
+			p.store.Delete(key)
+		} else {
+			p.store.Set(key, reason)
+		}
+	}
+	if p.QueueState() != state {
+		p.store.Set(p.queueStateKey(), state)
+	}
+}
+
+func (p *Provider) queueStateKey() string { return QueueStateKey(p.cfg.Environment, p.cfg.CashBoxID) }
+
+// QueueReason is the reason code of an out-of-service state, "" when none.
+func (p *Provider) QueueReason() string {
+	s, _ := p.store.Get(QueueReasonKey(p.cfg.Environment, p.cfg.CashBoxID))
+	return s
 }
 
 // QueueState is the last known queue state: QueueOutOfService,
 // QueueInitialOperationSent, QueueReady, or "" when never observed.
 func (p *Provider) QueueState() string {
-	s, _ := p.store.Get(QueueStateKey)
+	s, _ := p.store.Get(p.queueStateKey())
 	return s
 }
 
@@ -333,10 +397,16 @@ func (p *Provider) QueueState() string {
 // second zero receipt (acceptable: it is not a sale). Moment zero uses the clock. It is not part of the tseprovider.Provider
 // interface (ADR-0226 H3 decides the status/recover ask that will call it).
 func (p *Provider) ZeroReceipt(ref string, moment time.Time) tseprovider.Result {
+	res, _ := p.zeroReceipt(ref, moment)
+	return res
+}
+
+// zeroReceipt also says whether the queue answered that it was not started.
+func (p *Provider) zeroReceipt(ref string, moment time.Time) (_ tseprovider.Result, stopped bool) {
 	base, pos, bad, failed := p.precheck()
 	if failed {
 		p.logf("zero", bad)
-		return bad
+		return bad, false
 	}
 	if ref == "" {
 		ref = "zero-" + p.cfg.Now().UTC().Format(time.RFC3339)
@@ -355,16 +425,17 @@ func (p *Provider) ZeroReceipt(ref string, moment time.Time) tseprovider.Result 
 	if merr != nil {
 		r := tseprovider.Fail(tseprovider.KindUnreachable, "ft_unmapped_sale")
 		p.logf("zero", r)
-		return r
+		return r, false
 	}
 	resp, derr := p.call(base, pos, PathSign, opID, body)
 	o := MapZero(resp.Status, resp.Body, derr, ref)
 	p.noteSign(o)
+	p.keep(KeptCheck, ref, resp.Body, o)
 	if o.Result.Kind == tseprovider.KindOK {
 		p.store.Delete(FailedModeKey)
 	}
 	p.logf("zero", o.Result)
-	return o.Result
+	return o.Result, o.QueueStopped
 }
 
 const echoText = "universal-till health check"

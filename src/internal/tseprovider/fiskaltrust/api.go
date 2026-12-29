@@ -2,10 +2,9 @@
 // provider-neutral tseprovider.Provider contract (ut-docs#7296, epic #7812,
 // ADR-0226 D3). It speaks the fiskaltrust PosSystem API v2 (/echo, /sign).
 //
-// STATUS: stub-tested only (ftstub, derived from the swagger). Wired into
-// src/main.go (src/fiscaltrust.go), no sandbox run yet, no compliance claim. Germany is shadow/test
-// only (ADR-0040): nothing here is a statement that a fiskaltrust-signed
-// receipt satisfies KassenSichV.
+// STATUS: proven in the sandbox (exports of 2026-12-27), never called in
+// production. No compliance claim: nothing here is a statement that a
+// fiskaltrust-signed receipt satisfies KassenSichV.
 //
 // Rules this package keeps:
 //   - the access token is only ever put in the x-cashbox-accesstoken header;
@@ -13,8 +12,9 @@
 //   - bodies (ours and theirs) are never logged; Reasons are short codes;
 //   - a sale is signed under ONE operation id (UUIDv5 of the sale id), so a
 //     retry replays the original result and never makes a second signature;
-//   - the late-signing flag (receipt-case bit 0x0001_0000, written 0x2000_0001_0000 with
-//     the version nibble) is never sent (ADR-0056);
+//   - nothing is signed late (ADR-0056). The "failed receipt" flag (receipt-case
+//     bit 0x0001_0000) records a sale without a signature; only LateSale sends it,
+//     and only to the sandbox until the ADR's amendment is accepted;
 //   - nothing is fabricated: a 200/201 without parseable DE evidence is
 //     unreachable, never ok.
 //
@@ -56,11 +56,15 @@ type EchoMessage struct {
 
 // ReceiptRequest is schema `ReceiptRequest` (subset: only the fields we set).
 type ReceiptRequest struct {
-	FtReceiptCase      uint64       `json:"ftReceiptCase"`
-	CbReceiptReference string       `json:"cbReceiptReference"`
-	CbReceiptMoment    string       `json:"cbReceiptMoment"` // UTC, RFC3339
-	CbChargeItems      []ChargeItem `json:"cbChargeItems"`   // never null: [] for a zero receipt
-	CbPayItems         []PayItem    `json:"cbPayItems"`      // never null
+	FtReceiptCase      uint64 `json:"ftReceiptCase"`
+	CbReceiptReference string `json:"cbReceiptReference"`
+	// CbPreviousReceiptReference is the receipt a return gives back.
+	CbPreviousReceiptReference string `json:"cbPreviousReceiptReference,omitempty"`
+	CbReceiptMoment            string `json:"cbReceiptMoment"` // UTC, RFC3339
+	// CbUser is the till's number for the cashier, never the name (personal data).
+	CbUser        string       `json:"cbUser,omitempty"`
+	CbChargeItems []ChargeItem `json:"cbChargeItems"` // never null: [] for a zero receipt
+	CbPayItems    []PayItem    `json:"cbPayItems"`    // never null
 }
 
 // ChargeItem is schema `ChargeItem` (subset). Quantity/Amount/VATRate are
@@ -72,6 +76,13 @@ type ChargeItem struct {
 	Amount           json.Number `json:"Amount"` // gross, total for the line
 	VATRate          json.Number `json:"VATRate"`
 	FtChargeItemCase uint64      `json:"ftChargeItemCase"` // schema `ChargeItemCase`
+	ProductNumber    string      `json:"ProductNumber,omitempty"`
+	ProductBarcode   string      `json:"ProductBarcode,omitempty"`
+	// Mandatory for the DSFinV-K export of an article ("DSFinV-K Generation").
+	ProductGroup string      `json:"ProductGroup,omitempty"`
+	Unit         string      `json:"Unit,omitempty"`
+	UnitQuantity json.Number `json:"UnitQuantity,omitempty"`
+	UnitPrice    json.Number `json:"UnitPrice,omitempty"` // gross
 }
 
 // PayItem is schema `PayItemResponse` (the type /sign's cbPayItems uses). The
@@ -162,6 +173,10 @@ const (
 	ReceiptCaseInitialOperation = receiptCaseCountryDE | 0x4001
 	chargeItemCaseBase          = receiptCaseCountryDE
 	payItemCaseCash             = receiptCaseCountryDE | 0x0001 // swagger example: Cash = 0x2000_0000_0001
-	payItemCaseNonCash          = receiptCaseCountryDE | 0x0002 // [U]
-	LateSigningFlag             = uint64(0x0001_0000)           // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
+	// "Other bank transfer": the German table exports it as "Unbar". 0x2
+	// ("Non-cash") would be a stored-value card there. The till does not say
+	// which kind of card it was, and DSFinV-K 3.0.1 allows "Unbar" for that.
+	payItemCaseNonCash = receiptCaseCountryDE | 0x000B
+	payItemCaseVoucher = receiptCaseCountryDE | 0x0006 // multi-purpose only: the till takes no other voucher as payment
+	LateSigningFlag    = uint64(0x0001_0000)           // the flag bit of 0x2000_0001_0000 (0x2000_.. is the version nibble); NEVER sent (ADR-0056)
 )
