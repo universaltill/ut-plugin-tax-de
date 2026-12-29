@@ -388,10 +388,48 @@ func handleRecordAsk(raw []byte) {
 		}
 		answer("unreachable")
 	}
-	res := p.Record(fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP})
+	record := fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP}
+	if record.Kind == "cash_movement_ask" { // contract 1.30.0
+		record.Kind = fiskaltrust.RecordCash
+		found, res := p.AskRecord(record)
+		switch {
+		case res.Kind == tseprovider.KindNotSupported:
+			answer("not-supported")
+		case res.Kind != tseprovider.KindOK:
+			answer("unreachable")
+		case !found:
+			answer("not-found")
+		}
+		kept = p.Kept()
+		answer("recorded")
+	}
+	res := p.Record(record)
 	if res.Kind != tseprovider.KindOK {
 		answer("unreachable")
 	}
 	kept = p.Kept()
 	answer("recorded")
+}
+
+// handleExportAsk answers fiscal.export.ask (contract fiscal-sign-ask.md
+// 1.31.0): how the till downloads an export file. The answer holds the access
+// token for that one request; nothing of it is logged here or by core.
+func handleExportAsk(raw []byte) {
+	var env struct {
+		Payload struct {
+			Export string    `json:"export"`
+			From   time.Time `json:"from"`
+			To     time.Time `json:"to"`
+		} `json:"payload"`
+	}
+	out := map[string]any{"status": "not-supported"}
+	rec, code := readCloudCredential()
+	if json.Unmarshal(raw, &env) == nil && code >= 0 && rec.Provider == providerFiskaltrust {
+		if r, ok := newFiskaltrust(rec, &ftDoer{}).ExportRequest(env.Payload.Export, env.Payload.From, env.Payload.To); ok {
+			r.Header[fiskaltrust.HeaderExportToken] = r.Token.Reveal()
+			out = map[string]any{"status": "ready", "request": map[string]any{"method": r.Method, "url": r.URL, "headers": r.Header}}
+		}
+	}
+	fmt.Print(string(mustJSON(out)))
+	os.Exit(0)
 }
