@@ -1,6 +1,6 @@
 # Outage sales as failed receipts, and cancelling a signed sale (ut-docs#8925)
 
-**Independent review: pending.**
+**Independent review (2026-12-27): approved with the versions 0.21.0 (46f55cb1) and 0.22.0 (599b7e6a).**
 
 ADR-0056 and ADR-0044, amendments of 2026-12-27, both **Proposed**. In production the plugin answers `not-supported` and sends nothing.
 

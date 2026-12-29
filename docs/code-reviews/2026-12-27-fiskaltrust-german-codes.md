@@ -1,6 +1,6 @@
 # Every fiskaltrust code we send, compared with the published German tables (ut-docs#8926, #8927)
 
-**Independent review: pending.** Two wrong codes were found by chance on 2026-12-26, so all codes were compared once, line by line. `src/internal/tseprovider/fiskaltrust/codes_internal_test.go` pins them.
+**Independent review (2026-12-27): approved with the versions 0.21.0 (46f55cb1) and 0.22.0 (599b7e6a).** Two wrong codes were found by chance on 2026-12-26, so all codes were compared once, line by line. `src/internal/tseprovider/fiskaltrust/codes_internal_test.go` pins them.
 
 Pages, read on 2026-12-26:
 - R: [Type of Receipt, Germany](https://docs.fiskaltrust.eu/docs/poscreators/middleware-doc/germany/reference-tables/ftreceiptcase)

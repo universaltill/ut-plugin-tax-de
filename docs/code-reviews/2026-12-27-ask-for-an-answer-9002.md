@@ -1,6 +1,6 @@
 # Asking for the answer to a cash movement (ut-docs#9002), 0.21.0
 
-- Independent review: pending.
+- Independent review (2026-12-27): approved with the versions 0.21.0 (46f55cb1) and 0.22.0 (599b7e6a).
 - Base: `0a6b554b11c3ca9fc308263a87a706a2bf788e11`. Not merged before till 0.47.0 is out.
 
 ## What changed
