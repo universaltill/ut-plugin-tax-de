@@ -80,12 +80,21 @@ func TestAskRecord_Refusals(t *testing.T) {
 	if _, res := r.p.AskRecord(closing); res.Kind != tseprovider.KindNotSupported {
 		t.Errorf("a closing: %+v", res)
 	}
-	r.p = fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox, AccessToken: fiskaltrust.NewSecret(testToken), AllowProductionRecords: true,
-		PosSystemID: "44444444-4444-4444-8444-444444444444", Store: r.st, Now: func() time.Time { return fixedNow }}, r.stub)
-	if _, res := r.p.AskRecord(skim()); res.Kind != tseprovider.KindNotSupported { // until the amendment is accepted
-		t.Errorf("production: %+v", res)
-	}
 	if n := len(r.stub.Requests()); n != 0 {
 		t.Errorf("%d requests", n)
+	}
+}
+
+// The owner accepted ADR-0056 amendment 2 on 2026-12-29, after the sandbox
+// test: real shops ask as well. Closed production records stay closed.
+func TestAskRecord_Production(t *testing.T) {
+	for _, open := range []bool{true, false} {
+		r := newRig()
+		r.p = fiskaltrust.New(fiskaltrust.Config{Environment: fiskaltrust.EnvProduction, CashBoxID: testBox, AccessToken: fiskaltrust.NewSecret(testToken), AllowProductionRecords: open,
+			PosSystemID: "44444444-4444-4444-8444-444444444444", Store: r.st, Now: func() time.Time { return fixedNow }}, r.stub)
+		found, res := r.p.AskRecord(skim())
+		if n := len(r.stub.Requests()); open && (res.Kind == tseprovider.KindNotSupported || n != 1) || !open && (found || res.Kind != tseprovider.KindNotSupported || n != 0) {
+			t.Errorf("records open %v: %v %+v, %d requests", open, found, res, n)
+		}
 	}
 }

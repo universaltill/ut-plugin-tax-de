@@ -17,12 +17,13 @@ const askFlag = uint64(0x8000_0000)
 const nothingStored = "empty response from middleware"
 
 // AskRecord asks for the stored answer to a cash movement that was sent
-// before. It never has anything signed. ADR-0056, amendment 2 of 2026-12-27,
-// is Proposed, so production gets NotSupported. OK with found false: the
-// service does not have the movement.
+// before. It never has anything signed (ADR-0056, amendment 2, accepted by the
+// owner on 2026-12-29 after a sandbox test). Where the account may not send
+// movements it may not ask either. OK with found false: the service does not
+// have the movement.
 func (p *Provider) AskRecord(rec Record) (found bool, res tseprovider.Result) {
 	defer func() { p.logf("ask", res) }()
-	if rec.Kind != RecordCash || p.cfg.Environment != EnvSandbox {
+	if rec.Kind != RecordCash || p.cfg.Environment != EnvSandbox && !p.cfg.AllowProductionRecords {
 		return false, tseprovider.NotSupported()
 	}
 	req, ok := p.recordRequest(rec, recordOperationID(rec.Kind, rec.ID))

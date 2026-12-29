@@ -670,7 +670,7 @@ func TestFiskaltrustExportAsk(t *testing.T) {
 }
 
 // Contract 1.30.0: the till asks for the answer to a cash movement it sent
-// before. Nothing goes to production before ADR-0056 amendment 2 is accepted.
+// before, in production too (ADR-0056 amendment 2, accepted 2026-12-29).
 func TestFiskaltrustRecordAsk_CashMovementAgain(t *testing.T) {
 	const ev = `{"type":"fiscal.record.ask","payload":{"record_id":"m-1","kind":"cash_movement_ask","movement":"skim","at":"2026-12-03T12:00:00Z","amount_minor":-5000}}`
 	wasm := buildWasm(t)
@@ -694,8 +694,30 @@ func TestFiskaltrustRecordAsk_CashMovementAgain(t *testing.T) {
 			t.Errorf("requests %+v", reqs)
 		}
 	}
-	if out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord("production")), ev); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
-		t.Errorf("production: %q, %d calls", out, len(h.calls))
+	// Production sends the same question: the flag for a stored answer, the same
+	// reference, and an operation id that a first sending never had.
+	stub := ftstub.New(ftBox, ftToken)
+	h := ftHost(stub, ftRecord("production"))
+	send := strings.Replace(ev, "cash_movement_ask", "cash_movement", 1)
+	for i, e := range []string{send, ev} {
+		if out, _ := run(t, wasm, h, e); decodeAnswer(t, out)["status"] != "recorded" {
+			t.Errorf("production %d: %q", i, out)
+		}
+	}
+	reqs := stub.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("production: %d requests, want 2", len(reqs))
+	}
+	var sent, asked struct {
+		Case uint64 `json:"ftReceiptCase"`
+		Ref  string `json:"cbReceiptReference"`
+	}
+	if json.Unmarshal(reqs[0].Body, &sent) != nil || json.Unmarshal(reqs[1].Body, &asked) != nil ||
+		sent.Case != 0x4445_2000_0000_0002 || asked.Case != sent.Case|0x8000_0000 || sent.Ref == "" || asked.Ref != sent.Ref {
+		t.Errorf("production: sent %+v, asked %+v", sent, asked)
+	}
+	if a, b := reqs[0].Header["x-operation-id"], reqs[1].Header["x-operation-id"]; a == "" || a == b {
+		t.Errorf("production: operation ids %q and %q", a, b)
 	}
 }
 
