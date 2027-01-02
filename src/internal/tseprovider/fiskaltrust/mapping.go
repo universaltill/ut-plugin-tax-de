@@ -276,6 +276,11 @@ func parseEvidence(sigs []SignatureItem) (tseprovider.Evidence, bool) {
 				return tseprovider.Evidence{}, false
 			}
 			ev.StartTime = t
+		case s.FtSignatureType == SigTypeActionStart:
+			// extra: one that is missing or unreadable never costs the signature
+			if len(s.Data) <= maxShortBytes {
+				ev.ActionStart, _ = rfc3339(s.Data)
+			}
 		case s.FtSignatureType == SigTypeLogTime:
 			t, ok := rfc3339(s.Data)
 			if !ok {

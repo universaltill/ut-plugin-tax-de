@@ -114,6 +114,12 @@ type Sale struct {
 	// (unreachable, nothing sent), because a clock fallback would make a retry a
 	// different body under the same operation id. Wiring must always set it.
 	Moment time.Time
+	// StartedAt is when the first line was entered (RFC3339), as core sent it;
+	// "" when unknown. A provider checks it (contract 1.32.0).
+	StartedAt string
+	// OrderRef is the reference of the first record of the order that this sale
+	// pays, "" without one (contract 1.32.0).
+	OrderRef string
 	// ReceiptRef is the caller's unique receipt reference. Optional: the sale
 	// id is used when empty.
 	ReceiptRef string
@@ -123,6 +129,7 @@ type Sale struct {
 type Evidence struct {
 	TransactionNumber, SignatureCounter int64
 	StartTime, LogTime                  string // RFC3339
+	ActionStart                         string // RFC3339: when the sale began, "" when not told
 	Signature, SignatureAlgorithm       string
 	SerialNumber, ClientID, QRCodeData  string
 }

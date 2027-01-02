@@ -6,7 +6,7 @@ import "github.com/universaltill/ut-plugin-tax-de/src/internal/tseprovider"
 // (contract 1.27.0). Signatures is fiskaltrust's list as it came.
 type KeptReceipt struct {
 	Ref        string          `json:"receipt_ref"`
-	Kind       string          `json:"kind"` // start, check, day_close or cash_movement
+	Kind       string          `json:"kind"` // start, check, or the kind of the record
 	ReceiptNo  string          `json:"receipt_no"`
 	QueueID    string          `json:"queue_id"`
 	SignedAt   string          `json:"signed_at"`

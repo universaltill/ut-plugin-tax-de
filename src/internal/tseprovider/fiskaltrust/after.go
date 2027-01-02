@@ -34,6 +34,9 @@ func (p *Provider) LateSale(sale tseprovider.Sale) tseprovider.Result {
 func (p *Provider) CancelSale(sale tseprovider.Sale, at time.Time) tseprovider.Result {
 	opID := uuidV5("cancel|" + sale.SaleID)
 	req, err := p.buildSale(sale, opID)
+	for i := range req.CbChargeItems {
+		req.CbChargeItems[i].Moment = "" // it begins when it is decided, not with the sale
+	}
 	if at.IsZero() {
 		err = errUnmapped
 	}

@@ -22,12 +22,17 @@ type Config struct {
 	AllowProductionReturns bool
 	// AllowProductionRecords does the same for closed days and cash movements.
 	AllowProductionRecords bool
-	Environment            string // EnvSandbox or EnvProduction
-	CashBoxID              string
-	AccessToken            Secret // build with NewSecret
-	PosSystemID            string // optional override; default per environment
-	Logger                 Logger // optional
-	Store                  Store  // optional; in-memory when nil
+	// AllowProductionMoments does the same for the start of the sale.
+	AllowProductionMoments bool
+	// AllowProductionOrders and AllowProductionAborts do the same for orders and
+	// for cleared baskets.
+	AllowProductionOrders, AllowProductionAborts bool
+	Environment                                  string // EnvSandbox or EnvProduction
+	CashBoxID                                    string
+	AccessToken                                  Secret // build with NewSecret
+	PosSystemID                                  string // optional override; default per environment
+	Logger                                       Logger // optional
+	Store                                        Store  // optional; in-memory when nil
 	// AllowProductionInit lets Finish and Register start a production queue.
 	// The plugin never sets it: only StartQueue, after the owner confirmed on
 	// screen, starts one (ut-docs#8923).

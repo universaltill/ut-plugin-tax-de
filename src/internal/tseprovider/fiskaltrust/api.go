@@ -83,6 +83,7 @@ type ChargeItem struct {
 	Unit         string      `json:"Unit,omitempty"`
 	UnitQuantity json.Number `json:"UnitQuantity,omitempty"`
 	UnitPrice    json.Number `json:"UnitPrice,omitempty"` // gross
+	Moment       string      `json:"Moment,omitempty"`    // UTC, RFC3339: when it was entered (moment.go)
 }
 
 // PayItem is schema `PayItemResponse` (the type /sign's cbPayItems uses). The
@@ -149,6 +150,7 @@ const (
 	SigTypeAlgorithm     uint64 = 0x4445_2000_0000_001B
 	SigTypeSignature     uint64 = 0x4445_2000_0000_001D
 	SigTypePublicKey     uint64 = 0x4445_2000_0000_001E
+	SigTypeActionStart   uint64 = 0x4445_2000_0000_001F // <vorgangsbeginn>: when the sale began
 	SigTypeTSESerial     uint64 = 0x4445_2000_0000_0023
 	sigFormatMask        uint64 = 0xFFFF
 	sigFormatQRCode      uint64 = 3

@@ -188,3 +188,18 @@ func TestReceiptItems_OnlyAVoucher(t *testing.T) {
 		t.Fatalf("items %+v, %v", items, ok)
 	}
 }
+
+// Contract 1.32.0 (ut-docs#9086): an article and its discount keep the time the
+// line was added.
+func TestBuildItems_KeepTheTimeOfTheLine(t *testing.T) {
+	var req Request
+	if err := json.Unmarshal([]byte(`{"started_at":"2026-12-03T09:28:00Z","tax_inclusive":true,"lines":[
+		{"name":"Coffee","quantity":1,"unit_price":350,"discount":50,"amount":300,"rate_bp":1900,"at":"2026-12-03T09:28:00Z"}],
+		"vat_breakdown":[{"rate_bp":1900,"net":300,"tax":48}],"total":300}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	items, ok := BuildItems(req)
+	if !ok || len(items) != 2 || items[0].At != "2026-12-03T09:28:00Z" || items[1].At != items[0].At || req.StartedAt != items[0].At {
+		t.Errorf("ok %v, start %q, items %+v", ok, req.StartedAt, items)
+	}
+}

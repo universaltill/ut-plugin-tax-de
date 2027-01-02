@@ -290,6 +290,11 @@ func DEResponseWith(typ uint64, data string) []byte {
 	return receipt(0x4445_2000_0000_0000, sigs)
 }
 
+// DEResponseAnd is DEResponse (state 0) plus one signature item.
+func DEResponseAnd(typ uint64, data string) []byte {
+	return receipt(0x4445_2000_0000_0000, append(deSignatures(1), fiskaltrust.SignatureItem{FtSignatureFormat: 1, FtSignatureType: typ, Data: data}))
+}
+
 // WantEvidence is the Evidence the adapter must return for stub transaction tx.
 func WantEvidence(tx int64) tseprovider.Evidence {
 	return tseprovider.Evidence{

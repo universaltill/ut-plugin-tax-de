@@ -33,6 +33,7 @@ type Item struct {
 	Group, Unit     string // of an article
 	UnitPrice       int64  // gross, of an article; 0 when only the net price is known
 	Takeaway        bool   // an article to take away, and its discount
+	At              string // of an article and its discount: when it was added
 }
 
 // ReceiptItems is BuildItems plus gift vouchers and tips, so that the items of
@@ -129,7 +130,7 @@ func BuildItems(req Request) (items []Item, ok bool) {
 		if inclusive {
 			unitPrice = l.UnitPrice
 		}
-		it := Item{Kind: ItemArticle, Number: l.Number, Barcode: l.Barcode, Name: l.Name, Quantity: l.Quantity.String(), Amount: gross + discount, RateBP: l.RateBP, Takeaway: l.Takeaway, Group: l.Group, Unit: l.Unit, UnitPrice: unitPrice}
+		it := Item{Kind: ItemArticle, Number: l.Number, Barcode: l.Barcode, Name: l.Name, Quantity: l.Quantity.String(), Amount: gross + discount, RateBP: l.RateBP, Takeaway: l.Takeaway, Group: l.Group, Unit: l.Unit, UnitPrice: unitPrice, At: l.At}
 		add(it)
 		it.Kind, it.Quantity, it.Amount, it.UnitPrice = ItemDiscount, "1", -discount, 0
 		add(it)
@@ -186,4 +187,30 @@ func plainQuantity(s string) bool {
 	}
 	digits := whole + frac
 	return strings.Trim(digits, "0123456789") == "" && strings.Trim(digits, "0") != ""
+}
+
+// RecordItems are the lines of an order or of a cleared basket (contract
+// 1.32.0), one item per line. What was taken back is negative in quantity,
+// amount and tax. Such a record has no sums to compare with, so ok is false as
+// soon as one line cannot be right.
+func RecordItems(lines []Line, inclusive *bool) (items []Item, ok bool) {
+	if len(lines) == 0 || inclusive == nil {
+		return nil, false
+	}
+	for _, l := range lines {
+		quantity, back := strings.CutPrefix(l.Quantity.String(), "-")
+		rate, known := VATRateBucket(l.RateBP)
+		if !known || strings.TrimSpace(l.Name) == "" || !plainQuantity(quantity) ||
+			back && (l.Amount > 0 || l.Tax > 0) || !back && (l.Amount < 0 || l.Tax < 0) {
+			return nil, false
+		}
+		i := Item{Kind: ItemArticle, Number: l.Number, Barcode: l.Barcode, Name: l.Name, Quantity: l.Quantity.String(), Amount: l.Amount, RateBP: l.RateBP, VATRate: rate, Takeaway: l.Takeaway, Group: l.Group, Unit: l.Unit, At: l.At}
+		if !*inclusive {
+			i.Amount += l.Tax
+		} else if l.Discount == 0 {
+			i.UnitPrice = l.UnitPrice
+		}
+		items = append(items, i)
+	}
+	return items, true
 }
