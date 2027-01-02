@@ -205,6 +205,9 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 	if itemized {
 		req.CbChargeItems = items
 	}
+	if !isReturn {
+		p.setMoments(req.CbChargeItems, sale, itemized)
+	}
 	for i, pay := range sale.Payments {
 		if !isDecimal(pay.Amount) {
 			return ReceiptRequest{}, errUnmapped

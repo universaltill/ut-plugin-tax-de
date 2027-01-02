@@ -33,6 +33,7 @@ type Item struct {
 	Group, Unit     string // of an article
 	UnitPrice       int64  // gross, of an article; 0 when only the net price is known
 	Takeaway        bool   // an article to take away, and its discount
+	At              string // of an article and its discount: when it was added
 }
 
 // ReceiptItems is BuildItems plus gift vouchers and tips, so that the items of
@@ -129,7 +130,7 @@ func BuildItems(req Request) (items []Item, ok bool) {
 		if inclusive {
 			unitPrice = l.UnitPrice
 		}
-		it := Item{Kind: ItemArticle, Number: l.Number, Barcode: l.Barcode, Name: l.Name, Quantity: l.Quantity.String(), Amount: gross + discount, RateBP: l.RateBP, Takeaway: l.Takeaway, Group: l.Group, Unit: l.Unit, UnitPrice: unitPrice}
+		it := Item{Kind: ItemArticle, Number: l.Number, Barcode: l.Barcode, Name: l.Name, Quantity: l.Quantity.String(), Amount: gross + discount, RateBP: l.RateBP, Takeaway: l.Takeaway, Group: l.Group, Unit: l.Unit, UnitPrice: unitPrice, At: l.At}
 		add(it)
 		it.Kind, it.Quantity, it.Amount, it.UnitPrice = ItemDiscount, "1", -discount, 0
 		add(it)

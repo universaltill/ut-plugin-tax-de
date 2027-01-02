@@ -96,14 +96,16 @@ const (
 const SandboxPosSystemID = "8071b55d-9487-4402-8d17-c07516de3037"
 
 // Go-live values (ut-docs#8921), one place. ProductionPosSystemID is the id
-// fiskaltrust issued to us as PosCreator (not a secret). The two others open a
-// receipt type in production. The sandbox exports of 2026-12-27 have shown the
-// format of both. Which shop signs for real is not decided here: the till
+// fiskaltrust issued to us as PosCreator (not a secret). Returns and
+// records open a receipt type in production; the sandbox exports of 2026-12-27
+// have shown the format of both. Moments opens the start of the sale; no sandbox
+// run has shown it yet. Which shop signs for real is not decided here: the till
 // opens the production host only for a shop that Universal Till switched on.
 const (
 	ProductionPosSystemID   = "9051d1ed-2a01-4b70-97d0-b2ee897b6f36"
 	ProductionReturnsProven = true
 	ProductionRecordsProven = true
+	ProductionMomentsProven = false
 )
 
 // uuidNamespace is a fixed namespace for our UUIDv5 operation ids.

@@ -676,6 +676,14 @@ refused (-2) -> today's fiskaly client in `src/main.go`, byte-identical and
 still not behind this interface (deferred by the ADR-0226 2026-11-29
 amendment). The access token lives in memory for one dispatch and is never
 logged, stored or answered.
+**Start of the sale (since v0.23.0, contract 1.32.0, ut-docs#9086).** When the
+till says when each line was entered, fiskaltrust gets it as `Moment` of the
+item, and the start it recorded (`0x4445_2000_0000_001F`) goes back to the till
+as `tse.action_start`. A time after the payment, more than 31 days before it or
+unreadable is left out. Without these times the request is as before. **Sandbox
+only:** no sandbox run has shown the result yet, so production sends no `Moment`
+(`ProductionMomentsProven` is `false`).
+
 `scripts/check-no-fake-provider.sh` fails the build if the fake or the suite
 reaches the release wasm.
 

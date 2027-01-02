@@ -107,6 +107,7 @@ type Line struct {
 	Group     string      `json:"group"`    // contract 1.25.0, with Unit
 	Unit      string      `json:"unit"`     // "each" or "kg"
 	Takeaway  bool        `json:"takeaway"` // contract 1.24.0; false also when an older core does not say
+	At        string      `json:"at"`       // contract 1.32.0: when the line was first added, RFC3339
 }
 
 // Request is the `fiscal.sign.ask` payload (contract v1.1.0+, currently
@@ -116,6 +117,7 @@ type Request struct {
 	Currency     string    `json:"currency"`
 	Total        int64     `json:"total"`
 	TenderedAt   time.Time `json:"tendered_at"`
+	StartedAt    string    `json:"started_at"` // contract 1.32.0: when the first line was entered, RFC3339
 	Payments     []Payment `json:"payments"`
 	VATBreakdown []VATLine `json:"vat_breakdown"`
 	// Retry marks a background re-attempt for a sale that already
@@ -262,6 +264,7 @@ type TSEEvidence struct {
 	LogTime            string `json:"log_time,omitempty"`
 	Signature          string `json:"signature,omitempty"`
 	SignatureAlgorithm string `json:"signature_algorithm,omitempty"`
+	ActionStart        string `json:"action_start,omitempty"` // contract 1.32.0
 }
 
 // ReceiptQRMaxBytes is contract 1.10.0's bound on receipt.qr_payload; core

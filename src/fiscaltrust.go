@@ -149,6 +149,7 @@ func newFiskaltrust(rec cloudCredential, d *ftDoer) *fiskaltrust.Provider {
 		Store:                  ftStore{},
 		AllowProductionReturns: fiskaltrust.ProductionReturnsProven,
 		AllowProductionRecords: fiskaltrust.ProductionRecordsProven,
+		AllowProductionMoments: fiskaltrust.ProductionMomentsProven,
 	}, d)
 }
 
@@ -175,7 +176,7 @@ func fiskaltrustSale(req fiscalsign.Request) (tseprovider.Sale, error) {
 	}
 	return tseprovider.Sale{
 		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments, VoucherPaid: receipt.VoucherPaid, NotTaxable: receipt.NotTaxable, Items: items, Original: req.OriginalSale, CashierNo: req.CashierNo,
-		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID,
+		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID, StartedAt: req.StartedAt,
 	}, nil
 }
 
@@ -209,6 +210,7 @@ func handleFiskaltrustSign(req fiscalsign.Request, rec cloudCredential) {
 			SerialNumber:       ev.SerialNumber,
 			StartTime:          ev.StartTime,
 			LogTime:            ev.LogTime,
+			ActionStart:        ev.ActionStart,
 			Signature:          ev.Signature,
 			SignatureAlgorithm: ev.SignatureAlgorithm,
 		}).WithReceiptQR(ev.QRCodeData).WithRegisterSerial().JSON()))

@@ -22,6 +22,8 @@ type Config struct {
 	AllowProductionReturns bool
 	// AllowProductionRecords does the same for closed days and cash movements.
 	AllowProductionRecords bool
+	// AllowProductionMoments does the same for the start of the sale.
+	AllowProductionMoments bool
 	Environment            string // EnvSandbox or EnvProduction
 	CashBoxID              string
 	AccessToken            Secret // build with NewSecret
