@@ -117,6 +117,9 @@ type Sale struct {
 	// StartedAt is when the first line was entered (RFC3339), as core sent it;
 	// "" when unknown. A provider checks it (contract 1.32.0).
 	StartedAt string
+	// OrderRef is the reference of the first record of the order that this sale
+	// pays, "" without one (contract 1.32.0).
+	OrderRef string
 	// ReceiptRef is the caller's unique receipt reference. Optional: the sale
 	// id is used when empty.
 	ReceiptRef string

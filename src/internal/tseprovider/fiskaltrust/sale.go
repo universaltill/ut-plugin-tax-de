@@ -59,39 +59,11 @@ var unitText = map[string]string{"each": "St\u00fcck", "kg": "kg"}
 func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 	have := map[string]int64{}
 	for _, i := range sale.Items {
-		r, known := vatRate[i.VATRate]
-		kind, knownKind := itemKind[i.Kind]
-		text := strings.TrimSpace(kind.text + " " + i.Name)
-		if !known || !knownKind || text == "" || !isDecimal(i.Quantity) {
+		c, known := chargeItem(i)
+		if !known {
 			return nil, false
 		}
-		nibble := r.nibble
-		if i.VATRate == "NULL" && (i.Kind == fiscalsign.ItemTip || i.Kind == fiscalsign.ItemGiftVoucher) {
-			nibble = notTaxableNibble
-		}
-		var flags uint64
-		if i.Takeaway {
-			flags = takeawayFlag
-		}
 		have[i.VATRate] += i.Amount
-		c := ChargeItem{
-			Quantity:         json.Number(i.Quantity),
-			Description:      cut(text, maxText),
-			Amount:           json.Number(fiscalsign.MinorToDecimalString(i.Amount)),
-			VATRate:          r.pct,
-			FtChargeItemCase: chargeItemCaseBase | flags | kind.bits | nibble,
-			ProductNumber:    cut(i.Number, maxField),
-			ProductBarcode:   gtin(i.Barcode),
-		}
-		if i.Kind == fiscalsign.ItemArticle {
-			c.ProductGroup = cut(i.Group, maxField)
-			if u := unitText[i.Unit]; u != "" {
-				c.Unit, c.UnitQuantity = u, "1"
-			}
-			if i.UnitPrice != 0 {
-				c.UnitPrice = json.Number(fiscalsign.MinorToDecimalString(i.UnitPrice))
-			}
-		}
 		out = append(out, c)
 	}
 	for _, v := range sale.VAT {
@@ -106,6 +78,43 @@ func chargeItems(sale tseprovider.Sale) (out []ChargeItem, ok bool) {
 		}
 	}
 	return out, len(out) > 0
+}
+
+// chargeItem is one position; ok is false when it cannot be one.
+func chargeItem(i fiscalsign.Item) (c ChargeItem, ok bool) {
+	r, known := vatRate[i.VATRate]
+	kind, knownKind := itemKind[i.Kind]
+	text := strings.TrimSpace(kind.text + " " + i.Name)
+	if !known || !knownKind || text == "" || !isDecimal(i.Quantity) {
+		return c, false
+	}
+	nibble := r.nibble
+	if i.VATRate == "NULL" && (i.Kind == fiscalsign.ItemTip || i.Kind == fiscalsign.ItemGiftVoucher) {
+		nibble = notTaxableNibble
+	}
+	var flags uint64
+	if i.Takeaway {
+		flags = takeawayFlag
+	}
+	c = ChargeItem{
+		Quantity:         json.Number(i.Quantity),
+		Description:      cut(text, maxText),
+		Amount:           json.Number(fiscalsign.MinorToDecimalString(i.Amount)),
+		VATRate:          r.pct,
+		FtChargeItemCase: chargeItemCaseBase | flags | kind.bits | nibble,
+		ProductNumber:    cut(i.Number, maxField),
+		ProductBarcode:   gtin(i.Barcode),
+	}
+	if i.Kind == fiscalsign.ItemArticle {
+		c.ProductGroup = cut(i.Group, maxField)
+		if u := unitText[i.Unit]; u != "" {
+			c.Unit, c.UnitQuantity = u, "1"
+		}
+		if i.UnitPrice != 0 {
+			c.UnitPrice = json.Number(fiscalsign.MinorToDecimalString(i.UnitPrice))
+		}
+	}
+	return c, true
 }
 
 // split takes part (minor units) out of amount. "" stands for nothing left on
@@ -206,6 +215,9 @@ func (p *Provider) buildSale(sale tseprovider.Sale, opID string) (ReceiptRequest
 		req.CbChargeItems = items
 	}
 	if !isReturn {
+		if sale.OrderRef != "" && len(sale.OrderRef) <= maxField && p.mayRecord(RecordOrder) {
+			req.CbPreviousReceiptReference = sale.OrderRef
+		}
 		p.setMoments(req.CbChargeItems, sale, itemized)
 	}
 	for i, pay := range sale.Payments {

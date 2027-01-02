@@ -680,9 +680,21 @@ logged, stored or answered.
 till says when each line was entered, fiskaltrust gets it as `Moment` of the
 item, and the start it recorded (`0x4445_2000_0000_001F`) goes back to the till
 as `tse.action_start`. A time after the payment, more than 31 days before it or
-unreadable is left out. Without these times the request is as before. **Sandbox
-only:** no sandbox run has shown the result yet, so production sends no `Moment`
-(`ProductionMomentsProven` is `false`).
+unreadable is left out. So is one on the other side of a change of VAT rates
+(`rateChanges` in `moment.go`), because fiskaltrust picks the VAT key by it.
+Without these times the request is as before. **Sandbox only:** the run of
+2027-01-02 has shown the result with requests made by hand. Production sends no
+`Moment` until it was seen through the till (`ProductionMomentsProven`).
+
+**Orders and cleared baskets (since v0.24.0, contract 1.32.0, ut-docs#9086).**
+`fiscal.record.ask` takes `order` (`0x4445_2000_0000_3004`, TSE process
+`Bestellung-V1`) and `sale_abort` (`0x4445_2040_0000_3004`, `AVBelegabbruch`),
+and `order_ask` / `sale_abort_ask` for the stored answer. The content must then be
+the same, times included: otherwise fiskaltrust says that it has nothing. A later
+record and the sale name the **first** record of the order, because fiskaltrust
+makes that reference the group of the export. **Sandbox only:** production
+answers `not-supported` and sends nothing until `ProductionOrdersProven` and
+`ProductionAbortsProven` are set.
 
 `scripts/check-no-fake-provider.sh` fails the build if the fake or the suite
 reaches the release wasm.

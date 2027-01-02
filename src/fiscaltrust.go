@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/universaltill/ut-plugin-tax-de/src/fiscalsign"
@@ -150,6 +151,8 @@ func newFiskaltrust(rec cloudCredential, d *ftDoer) *fiskaltrust.Provider {
 		AllowProductionReturns: fiskaltrust.ProductionReturnsProven,
 		AllowProductionRecords: fiskaltrust.ProductionRecordsProven,
 		AllowProductionMoments: fiskaltrust.ProductionMomentsProven,
+		AllowProductionOrders:  fiskaltrust.ProductionOrdersProven,
+		AllowProductionAborts:  fiskaltrust.ProductionAbortsProven,
 	}, d)
 }
 
@@ -176,7 +179,7 @@ func fiskaltrustSale(req fiscalsign.Request) (tseprovider.Sale, error) {
 	}
 	return tseprovider.Sale{
 		SaleID: req.SaleID, SaleType: saleType, VAT: receipt.VAT, Payments: receipt.Payments, VoucherPaid: receipt.VoucherPaid, NotTaxable: receipt.NotTaxable, Items: items, Original: req.OriginalSale, CashierNo: req.CashierNo,
-		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID, StartedAt: req.StartedAt,
+		Moment: req.TenderedAt.UTC(), ReceiptRef: req.SaleID, StartedAt: req.StartedAt, OrderRef: req.OrderRecordID,
 	}, nil
 }
 
@@ -347,6 +350,11 @@ func handleRecordAsk(raw []byte) {
 			// Sale is the fiscal.sign.ask of a sale made earlier, for
 			// late_sale and sale_cancel (contract 1.29.0).
 			Sale *fiscalsign.Request `json:"sale"`
+			// Of an order or a cleared basket (contract 1.32.0).
+			FirstID   string            `json:"previous_record_id"`
+			StartedAt string            `json:"started_at"`
+			Inclusive *bool             `json:"tax_inclusive"`
+			Lines     []fiscalsign.Line `json:"lines"`
 		} `json:"payload"`
 	}
 	var kept []fiskaltrust.KeptReceipt
@@ -391,8 +399,15 @@ func handleRecordAsk(raw []byte) {
 		answer("unreachable")
 	}
 	record := fiskaltrust.Record{ID: env.Payload.ID, Kind: env.Payload.Kind, Movement: env.Payload.Move, At: env.Payload.At, AmountMinor: env.Payload.Amount, RateBP: env.Payload.RateBP}
-	if record.Kind == "cash_movement_ask" { // contract 1.30.0
-		record.Kind = fiskaltrust.RecordCash
+	kind, again := strings.CutSuffix(record.Kind, "_ask") // cash 1.30.0, the others 1.32.0
+	if kind == fiskaltrust.RecordOrder || kind == fiskaltrust.RecordAbort {
+		record.FirstID, record.StartedAt = env.Payload.FirstID, env.Payload.StartedAt
+		record.Items, _ = fiscalsign.RecordItems(env.Payload.Lines, env.Payload.Inclusive)
+	} else if kind != fiskaltrust.RecordCash {
+		again = false
+	}
+	if again {
+		record.Kind = kind
 		found, res := p.AskRecord(record)
 		switch {
 		case res.Kind == tseprovider.KindNotSupported:
@@ -406,6 +421,9 @@ func handleRecordAsk(raw []byte) {
 		answer("recorded")
 	}
 	res := p.Record(record)
+	if res.Kind == tseprovider.KindNotSupported {
+		answer("not-supported")
+	}
 	if res.Kind != tseprovider.KindOK {
 		answer("unreachable")
 	}

@@ -113,13 +113,16 @@ type Line struct {
 // Request is the `fiscal.sign.ask` payload (contract v1.1.0+, currently
 // tracking v1.16.0). Money is in integer minor units throughout.
 type Request struct {
-	SaleID       string    `json:"sale_id"`
-	Currency     string    `json:"currency"`
-	Total        int64     `json:"total"`
-	TenderedAt   time.Time `json:"tendered_at"`
-	StartedAt    string    `json:"started_at"` // contract 1.32.0: when the first line was entered, RFC3339
-	Payments     []Payment `json:"payments"`
-	VATBreakdown []VATLine `json:"vat_breakdown"`
+	SaleID     string    `json:"sale_id"`
+	Currency   string    `json:"currency"`
+	Total      int64     `json:"total"`
+	TenderedAt time.Time `json:"tendered_at"`
+	StartedAt  string    `json:"started_at"` // contract 1.32.0: when the first line was entered, RFC3339
+	// OrderRecordID (contract 1.32.0) is the first record of the order that
+	// this sale pays; only set when the signer is known to have it.
+	OrderRecordID string    `json:"order_record_id"`
+	Payments      []Payment `json:"payments"`
+	VATBreakdown  []VATLine `json:"vat_breakdown"`
 	// Retry marks a background re-attempt for a sale that already
 	// completed unsigned. The sale is committed; sign it as-is.
 	Retry bool `json:"retry"`

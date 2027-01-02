@@ -802,3 +802,40 @@ func TestStatusAsk_Start(t *testing.T) {
 		onlyProduction(t, stub)
 	}
 }
+
+// Contract 1.32.0 (ut-docs#9086): orders and cleared baskets, and the order
+// that a sale pays. Production answers "not-supported" and calls nobody.
+func TestFiskaltrustRecordAsk_OrdersAndClearedBaskets(t *testing.T) {
+	const ev = `{"type":"fiscal.record.ask","payload":{"record_id":"o-2","kind":"KIND","at":"2026-12-03T12:00:00Z","order_id":"hold-1","previous_record_id":"o-1","currency":"EUR","tax_inclusive":true,"started_at":"2026-12-03T11:58:00Z","lines":[{"name":"Tea","quantity":-1,"unit_price":120,"amount":-120,"rate_bp":1900,"unit":"each"}]}}`
+	wasm := buildWasm(t)
+	for kind, want := range map[string]uint64{"order": 0x4445_2000_0000_3004, "order_ask": 0x4445_2000_8000_3004, "sale_abort": 0x4445_2040_0000_3004, "sale_abort_ask": 0x4445_2040_8000_3004} {
+		stub := ftstub.New(ftBox, ftToken)
+		out, h := run(t, wasm, ftHost(stub, ftRecord("sandbox")), strings.Replace(ev, "KIND", kind, 1))
+		if got := decodeAnswer(t, out); got["status"] != "recorded" || got["receipts"] == nil {
+			t.Fatalf("%s: %q, logs %v", kind, out, h.logs)
+		}
+		var body struct {
+			Case  uint64 `json:"ftReceiptCase"`
+			Prev  string `json:"cbPreviousReceiptReference"`
+			Lines []struct {
+				Amount json.Number
+				Moment string
+			} `json:"cbChargeItems"`
+		}
+		if reqs := stub.Requests(); len(reqs) != 1 || json.Unmarshal(reqs[0].Body, &body) != nil || body.Case != want || body.Prev != "o-1" ||
+			len(body.Lines) != 1 || body.Lines[0].Amount != "-1.20" || body.Lines[0].Moment != "2026-12-03T11:58:00Z" {
+			t.Errorf("%s: %+v", kind, body)
+		}
+		if out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord("production")), strings.Replace(ev, "KIND", kind, 1)); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
+			t.Errorf("%s in production: %q, %d calls", kind, out, len(h.calls))
+		}
+	}
+	if out, h := run(t, wasm, ftHost(ftstub.New(ftBox, ftToken), ftRecord("sandbox")), strings.NewReplacer("KIND", "order", `"name":"Tea",`, "").Replace(ev)); decodeAnswer(t, out)["status"] != "not-supported" || len(h.calls) != 0 {
+		t.Errorf("a line without a name: %q", out)
+	}
+	stub := ftstub.New(ftBox, ftToken)
+	run(t, wasm, ftHost(stub, ftRecord("sandbox")), `{"type":"fiscal.sign.ask","payload":{"sale_id":"s-1","order_record_id":"o-1","sale_type":"sale","currency":"EUR","total":120,"tendered_at":"2026-12-03T12:00:00Z","payments":[{"method":"cash","amount":120,"tip_amount":0}],"vat_breakdown":[{"rate_bp":1900,"net":120,"tax":19}],"tax_inclusive":true}}`)
+	if reqs := stub.Requests(); len(reqs) != 1 || !strings.Contains(string(reqs[0].Body), `"cbPreviousReceiptReference":"o-1"`) {
+		t.Errorf("the sale does not name its order")
+	}
+}
