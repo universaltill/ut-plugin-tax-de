@@ -8,4 +8,4 @@
 - An old till sends none of this, and the request of a sale is unchanged without `order_record_id`.
 - Known: when an update opens `Moment` in production while an answer is still open, the question no longer equals what was sent, and fiskaltrust may answer that it has nothing.
 
-Not reviewed independently yet.
+Independent review, 2 January 2027, of `2f04e1cad`: ship. The same day the till and this version were tried together with the sandbox: start time, order, cancelled order, cleared basket, a lost answer that was asked again, and the day closing. Production was not tried.
